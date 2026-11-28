@@ -27,6 +27,7 @@ interface HomeScreenProps {
   ) => void;
   onImportProjectsJson: (projects: UserProject[]) => void;
   onGoToBench: () => void;
+  onGoToNetworkMap: () => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -42,6 +43,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onClonePreMadeToUserProjects,
   onImportProjectsJson,
   onGoToBench,
+  onGoToNetworkMap,
 }) => {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -128,7 +130,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={onGoToNetworkMap}
+              className="px-3 py-1.5 bg-[#222226] hover:bg-[#2c2c32] border border-zinc-700 text-xs text-zinc-200 cursor-pointer"
+            >
+              Network Map
+            </button>
             <button
               onClick={handleExportCookieBackup}
               className="px-3 py-1.5 bg-[#222226] hover:bg-[#2c2c32] border border-zinc-700 text-xs text-zinc-200 cursor-pointer"

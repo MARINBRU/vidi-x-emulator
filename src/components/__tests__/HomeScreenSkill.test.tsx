@@ -9,6 +9,7 @@ let container: HTMLDivElement;
 let root: Root;
 let originalCreate: typeof URL.createObjectURL;
 let originalRevoke: typeof URL.revokeObjectURL;
+let onGoToNetworkMap: () => void;
 
 function button(label: string): HTMLButtonElement {
   const result = Array.from(container.querySelectorAll('button')).find((item) => item.getAttribute('aria-label') === label);
@@ -29,6 +30,7 @@ beforeEach(async () => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   originalCreate = URL.createObjectURL;
   originalRevoke = URL.revokeObjectURL;
+  onGoToNetworkMap = vi.fn();
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -46,6 +48,7 @@ beforeEach(async () => {
       onClonePreMadeToUserProjects={() => {}}
       onImportProjectsJson={() => {}}
       onGoToBench={() => {}}
+      onGoToNetworkMap={onGoToNetworkMap}
     />);
   });
 });
@@ -82,6 +85,13 @@ describe('home screen C++ skill', () => {
     Reflect.deleteProperty(navigator, 'clipboard');
     await act(async () => button('Copy VIDI X C++ AI skill').click());
     expect(container.querySelector('[role="status"]')?.textContent).toBe('Copy unavailable. Download the file instead.');
+  });
+
+  it('opens the separate Network Map workspace from Home', async () => {
+    const entry = Array.from(container.querySelectorAll('button')).find((item) => item.textContent?.trim() === 'Network Map');
+    expect(entry).toBeDefined();
+    await act(async () => entry!.click());
+    expect(onGoToNetworkMap).toHaveBeenCalledOnce();
   });
 
   it('downloads the same Markdown with a stable filename and releases its object URL', async () => {

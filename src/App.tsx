@@ -9,6 +9,7 @@ import {
 import { ArduinoCodeStudio } from './components/ArduinoCodeStudio';
 import { BlockCodingStudio } from './components/BlockCodingStudio';
 import { HomeScreen } from './components/HomeScreen';
+import { NetworkMapStudio } from './components/NetworkMapStudio';
 import {
   BlockProgram,
   compileBlocksToArduino,
@@ -30,7 +31,7 @@ import {
 } from './emulator/projectStorage';
 import { ButtonId } from './emulator/types';
 
-export type WorkspaceTab = 'home' | 'bench' | 'code' | 'blocks';
+export type WorkspaceTab = 'home' | 'bench' | 'code' | 'blocks' | 'network';
 
 const DEFAULT_WINDOW_LAYOUT: Record<
   InstrumentWindowId,
@@ -181,7 +182,7 @@ export function App() {
     };
 
     const handleKey = (e: KeyboardEvent, pressed: boolean) => {
-      if (activeTab === 'home') return;
+      if (activeTab === 'home' || activeTab === 'network') return;
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const currentBoards = cluster.getBoards();
@@ -589,6 +590,18 @@ export function App() {
                 Bench ({boards.length})
               </button>
 
+              <button
+                onClick={() => setActiveTab('network')}
+                className={`px-2.5 py-1 text-xs cursor-pointer ${
+                  activeTab === 'network'
+                    ? 'bg-zinc-200 text-zinc-900 font-medium'
+                    : 'text-zinc-400 hover:text-zinc-100'
+                }`}
+                aria-current={activeTab === 'network' ? 'page' : undefined}
+              >
+                Network Map
+              </button>
+
               {activeUserProject?.mode === 'blocks' ? (
                 <button
                   onClick={() => setActiveTab('blocks')}
@@ -616,50 +629,54 @@ export function App() {
               )}
             </nav>
 
-            <button
-              onClick={handleAddBoard}
-              className="px-2.5 py-1 bg-[#26262b] hover:bg-[#323238] border border-zinc-700 text-zinc-100 text-xs cursor-pointer"
-              title="Add another VIDI X board to the simulation bench"
-            >
-              + Add Board ({boards.length})
-            </button>
-          </div>
-
-          {/* Right: Multi-Window Floating Instrument Dock */}
-          <div className="flex items-center gap-1">
-            {(
-              [
-                ['serial', 'Serial'],
-                ['scope', 'Scope'],
-                ['interconnect', 'Patch / RF'],
-                ['pins', 'GPIO'],
-                ['sd', 'SD Card'],
-                ['extensions', 'Extensions'],
-              ] as Array<[InstrumentWindowId, string]>
-            ).map(([id, label]) => (
+            {activeTab !== 'network' && (
               <button
-                key={id}
-                onClick={() => toggleWindow(id)}
-                className={`px-2 py-1 text-xs border cursor-pointer ${
-                  isWindowOpen(id)
-                    ? 'bg-zinc-200 text-zinc-900 border-zinc-300 font-medium'
-                    : 'bg-[#222226] hover:bg-[#2c2c32] text-zinc-300 border-zinc-700'
-                }`}
+                onClick={handleAddBoard}
+                className="px-2.5 py-1 bg-[#26262b] hover:bg-[#323238] border border-zinc-700 text-zinc-100 text-xs cursor-pointer"
+                title="Add another VIDI X board to the simulation bench"
               >
-                {label}
-              </button>
-            ))}
-
-            {openWindows.length >= 2 && (
-              <button
-                onClick={tileOpenWindows}
-                className="px-2 py-1 bg-[#26262b] hover:bg-[#323238] border border-zinc-600 text-zinc-200 text-xs cursor-pointer ml-1"
-                title="Tile all open floating instrument windows side-by-side"
-              >
-                Tile ({openWindows.length})
+                + Add Board ({boards.length})
               </button>
             )}
           </div>
+
+          {/* Right: Multi-Window Floating Instrument Dock */}
+          {activeTab !== 'network' && (
+            <div className="flex items-center gap-1">
+              {(
+                [
+                  ['serial', 'Serial'],
+                  ['scope', 'Scope'],
+                  ['interconnect', 'Patch / RF'],
+                  ['pins', 'GPIO'],
+                  ['sd', 'SD Card'],
+                  ['extensions', 'Extensions'],
+                ] as Array<[InstrumentWindowId, string]>
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  onClick={() => toggleWindow(id)}
+                  className={`px-2 py-1 text-xs border cursor-pointer ${
+                    isWindowOpen(id)
+                      ? 'bg-zinc-200 text-zinc-900 border-zinc-300 font-medium'
+                      : 'bg-[#222226] hover:bg-[#2c2c32] text-zinc-300 border-zinc-700'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+
+              {openWindows.length >= 2 && (
+                <button
+                  onClick={tileOpenWindows}
+                  className="px-2 py-1 bg-[#26262b] hover:bg-[#323238] border border-zinc-600 text-zinc-200 text-xs cursor-pointer ml-1"
+                  title="Tile all open floating instrument windows side-by-side"
+                >
+                  Tile ({openWindows.length})
+                </button>
+              )}
+            </div>
+          )}
         </header>
       )}
 
@@ -679,8 +696,11 @@ export function App() {
             onClonePreMadeToUserProjects={handleClonePreMadeToUserProjects}
             onImportProjectsJson={handleImportProjectsJson}
             onGoToBench={() => setActiveTab('bench')}
+            onGoToNetworkMap={() => setActiveTab('network')}
           />
         )}
+
+        {activeTab === 'network' && <NetworkMapStudio />}
 
         {activeTab === 'bench' && (
           <div className="flex-1 overflow-y-auto p-4 flex flex-col items-center relative">
@@ -903,7 +923,7 @@ export function App() {
         </div>
       )}
 
-      {activeTab !== 'home' && (
+      {activeTab !== 'home' && activeTab !== 'network' && (
         <footer className="h-6 px-3 bg-[#18181b] border-t border-zinc-800 flex items-center justify-between text-[11px] text-zinc-400 shrink-0 z-30">
           <div className="flex items-center gap-4">
             <span>
@@ -923,7 +943,7 @@ export function App() {
       )}
 
       {/* Multi-Window Floating Instrument Manager */}
-      {selectedBoard && (
+      {selectedBoard && activeTab !== 'network' && (
         <MultiWindowManager
           openWindows={openWindows}
           onCloseWindow={(id) =>

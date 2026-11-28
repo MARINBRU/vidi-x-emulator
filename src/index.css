@@ -32,6 +32,52 @@
   }
 }
 
+/* Simple tree connectors for the imported 2D network map. */
+.network-map-trunk {
+  width: 1px;
+  height: 22px;
+  background: #52525b;
+}
+
+.network-map-device-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 12px;
+  width: min(100%, 980px);
+  margin: 0 auto;
+  padding-top: 18px;
+}
+
+.network-map-device-grid::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 7%;
+  right: 7%;
+  border-top: 1px solid #52525b;
+}
+
+.network-map-device-grid.is-single::before {
+  left: 50%;
+  right: 50%;
+}
+
+.network-map-device {
+  position: relative;
+  min-width: 0;
+  padding-top: 12px;
+}
+
+.network-map-device::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  height: 12px;
+  border-left: 1px solid #52525b;
+}
+
 /* Precision ESD Hardware Workbench Mat */
 .esd-workbench {
   background-color: #0a0c10;

@@ -30,7 +30,33 @@ The feature list below describes the **simulator's** hardware model. Some contro
 - **Wireless RF Bus (`ESP-NOW`, `WiFi UDP`, `BluetoothSerial`, `IR`)**: Boards can broadcast or unicast packets to each other with a live RF Packet Sniffer.
 - **60-Pin Expansion Header Jumper Wire Patch Bay**: Connect virtual jumper wires between any two boards' GPIO pins, including UART and digital/PWM lines. The old virtual UART2 defaults use GPIO 16/17, but those pins are reserved by WROVER PSRAM and must not be used for physical wiring.
 
-### 3. Hardware Extension Bus Architecture (`src/emulator/extensions/registry.ts`)
+### 3. Local network map (2D)
+
+The **Network Map** workspace shows an imported snapshot as Wi-Fi/router nodes and device icons. It can display every SSID and device record present in the JSON, but the web page itself cannot scan nearby Wi-Fi or freely discover LAN clients. On Linux with NetworkManager and a Wi-Fi adapter, use **Linux helper** in the page or run `python3 scripts/network_map_snapshot.py --output network-map.json`; then import that file. It asks the local adapter for visible SSIDs and signal levels. To also include IPs already in the neighbor cache of the currently connected Wi-Fi, explicitly add `--include-neighbors`—and only do that on a network you administer. It does not probe devices or ports. A VM's virtual adapter may not expose nearby radio networks. For a fuller client list, convert your own router's client list/export to this JSON format; nearby SSIDs do not reveal their connected devices. Imported snapshots are saved only in the current browser's local storage and can be cleared from the map.
+
+Use **JSON template** in the workspace for the accepted format (`version: 1`, a `networks` array, and optional `devices` per network). For example:
+
+```json
+{
+  "version": 1,
+  "networks": [
+    {
+      "ssid": "Example Wi-Fi (replace this)",
+      "security": "WPA2 (example)",
+      "signalDbm": -52,
+      "routerName": "Example router",
+      "routerIp": "192.0.2.1",
+      "devices": [
+        { "name": "Example PC (replace this)", "kind": "pc", "ipAddress": "192.0.2.20", "status": "online" }
+      ]
+    }
+  ]
+}
+```
+
+Device `kind` values are `pc`, `phone`, `server`, or `other`; `status` can be `online`, `offline`, or `unknown`. A network may provide `signalDbm` or `signalPercent` and `connected: true`. The example layout in the UI is synthetic and is explicitly labelled as such.
+
+### 4. Hardware Extension Bus Architecture (`src/emulator/extensions/registry.ts`)
 - Every simulated VIDI X board exposes a 60-pin `ExtensionBusContext` (`readDigital`, `writeDigital`, `readAnalog`, `writeAnalog`, `sendSerialRx`, `emitInterrupt`) managed by `ExtensionRegistry`, ready for plug-and-play hardware extensions.
 
 ## Premade examples
