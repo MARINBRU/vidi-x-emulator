@@ -629,6 +629,35 @@ export function transpileArduinoSketch(sourceCode: string): {
   };
 }
 
+export interface EmulatorBuildResult {
+  language: 'cpp' | 'python';
+  jsCode: string;
+  userFunctions: string[];
+}
+
+/**
+ * Compile a VIDI X sketch for the browser emulator without starting a board.
+ * This is the emulator's C++/CircuitPython translation target, not a native
+ * ESP32 firmware compiler.
+ */
+export function compileSketchForEmulator(sourceCode: string): EmulatorBuildResult {
+  const language = isPythonCode(sourceCode) ? 'python' : 'cpp';
+  const transpiled = transpileArduinoSketch(sourceCode);
+
+  try {
+    parseJavaScript(transpiled.jsCode, { ecmaVersion: 'latest' });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`Generated emulator code is invalid: ${detail}`);
+  }
+
+  if (!transpiled.userFunctions.includes('setup') && !transpiled.userFunctions.includes('loop')) {
+    throw new Error('Sketch must define void setup() and/or void loop().');
+  }
+
+  return { language, ...transpiled };
+}
+
 type NumericKind = 'integer' | 'float' | 'ambiguous';
 
 function numericTypeKind(rawType: string): NumericKind | null {

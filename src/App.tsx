@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { VidiXClusterManager } from './emulator/clusterManager';
 import { VidiXBoardView } from './components/VidiXBoardView';
 import {
@@ -6,7 +6,6 @@ import {
   FloatingWindowState,
   InstrumentWindowId,
 } from './components/MultiWindowManager';
-import { ArduinoCodeStudio } from './components/ArduinoCodeStudio';
 import { BlockCodingStudio } from './components/BlockCodingStudio';
 import { HomeScreen } from './components/HomeScreen';
 import { NetworkMapStudio } from './components/NetworkMapStudio';
@@ -30,6 +29,10 @@ import {
   setActiveProjectIdCookie,
 } from './emulator/projectStorage';
 import { ButtonId } from './emulator/types';
+
+const ArduinoCodeStudio = lazy(() =>
+  import('./components/ArduinoCodeStudio').then((module) => ({ default: module.ArduinoCodeStudio }))
+);
 
 export type WorkspaceTab = 'home' | 'bench' | 'code' | 'blocks' | 'network';
 
@@ -304,6 +307,18 @@ export function App() {
     }
     loadProjectOntoBoards(proj.sketchCode, proj.name, proj.boardCount || 1);
     setActiveTab(destination);
+  };
+
+  const handleGoToCodeStudio = () => {
+    const codeProject =
+      userProjects.find((project) => project.id === activeProjectId && project.mode !== 'blocks') ||
+      userProjects.find((project) => project.mode === 'cpp') ||
+      userProjects.find((project) => project.mode === 'python');
+    if (codeProject) {
+      handleOpenUserProject(codeProject, 'code');
+    } else {
+      handleCreateProject('cpp');
+    }
   };
 
   const handleSelectUserProjectInEditor = (proj: UserProject) => {
@@ -610,6 +625,7 @@ export function App() {
                       ? 'bg-zinc-200 text-zinc-900 font-medium'
                       : 'text-zinc-400 hover:text-zinc-100'
                   }`}
+                  aria-current={activeTab === 'blocks' ? 'page' : undefined}
                 >
                   Blocks
                 </button>
@@ -621,10 +637,9 @@ export function App() {
                       ? 'bg-zinc-200 text-zinc-900 font-medium'
                       : 'text-zinc-400 hover:text-zinc-100'
                   }`}
+                  aria-current={activeTab === 'code' ? 'page' : undefined}
                 >
-                  {activeUserProject?.mode === 'python'
-                    ? 'Python (.py)'
-                    : 'C++ (.ino)'}
+                  Code Studio
                 </button>
               )}
             </nav>
@@ -697,6 +712,7 @@ export function App() {
             onImportProjectsJson={handleImportProjectsJson}
             onGoToBench={() => setActiveTab('bench')}
             onGoToNetworkMap={() => setActiveTab('network')}
+            onGoToCodeStudio={handleGoToCodeStudio}
           />
         )}
 
@@ -854,17 +870,23 @@ export function App() {
         )}
 
         {activeTab === 'code' && selectedBoard && (
-          <ArduinoCodeStudio
-            cluster={cluster}
-            boards={boards}
-            selectedBoard={selectedBoard}
-            onSelectBoard={(id) => setSelectedBoardId(id)}
-            userProjects={userProjects}
-            activeProjectId={activeProjectId}
-            onSelectUserProject={handleSelectUserProjectInEditor}
-            onSaveActiveCode={handleSaveActiveCode}
-            onCreateNewProject={handleCreateProject}
-          />
+          <Suspense fallback={(
+            <div className="flex-1 flex items-center justify-center bg-[#080a0f] text-sm text-zinc-400">
+              Loading Code Studio…
+            </div>
+          )}>
+            <ArduinoCodeStudio
+              cluster={cluster}
+              boards={boards}
+              selectedBoard={selectedBoard}
+              onSelectBoard={(id) => setSelectedBoardId(id)}
+              userProjects={userProjects}
+              activeProjectId={activeProjectId}
+              onSelectUserProject={handleSelectUserProjectInEditor}
+              onSaveActiveCode={handleSaveActiveCode}
+              onCreateNewProject={handleCreateProject}
+            />
+          </Suspense>
         )}
 
         {activeTab === 'blocks' && selectedBoard && (

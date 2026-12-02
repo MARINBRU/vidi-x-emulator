@@ -28,6 +28,7 @@ interface HomeScreenProps {
   onImportProjectsJson: (projects: UserProject[]) => void;
   onGoToBench: () => void;
   onGoToNetworkMap: () => void;
+  onGoToCodeStudio: () => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -44,6 +45,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onImportProjectsJson,
   onGoToBench,
   onGoToNetworkMap,
+  onGoToCodeStudio,
 }) => {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -131,6 +133,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={onGoToCodeStudio}
+              className="px-3 py-1.5 bg-zinc-200 hover:bg-white text-zinc-900 font-medium text-xs cursor-pointer"
+            >
+              Open Code Studio
+            </button>
             <button
               onClick={onGoToNetworkMap}
               className="px-3 py-1.5 bg-[#222226] hover:bg-[#2c2c32] border border-zinc-700 text-xs text-zinc-200 cursor-pointer"

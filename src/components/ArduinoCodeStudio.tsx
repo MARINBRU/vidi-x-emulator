@@ -1,27 +1,39 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Play,
-  RotateCcw,
   AlertTriangle,
-  Copy,
-  FileCode2,
-  Cpu,
-  Terminal,
-  Send,
-  FolderKanban,
-  Plus,
+  Check,
+  CircleAlert,
   Cookie,
+  Copy,
+  Cpu,
+  Download,
+  ExternalLink,
   Eye,
   EyeOff,
+  FileCode2,
+  FolderKanban,
   PanelLeftClose,
   PanelLeftOpen,
-  Download,
+  Play,
+  Plus,
+  RotateCcw,
+  Save,
+  Send,
+  Terminal,
   X,
 } from 'lucide-react';
 import { BoardRuntimeInstance, VidiXClusterManager } from '../emulator/clusterManager';
+import { compileSketchForEmulator } from '../emulator/arduinoRuntime';
 import { exportForRealVidiXHardware, needsVidiXDisplayConfig } from '../emulator/hardwareExporter';
 import { DEFAULT_STARTER_CPP, UserProject } from '../emulator/projectStorage';
 import { VidiXBoardView } from './VidiXBoardView';
+import { VidiXMonacoEditor } from './VidiXMonacoEditor';
+import { VidiXLanguage } from './vidiXCompletions';
+
+type BuildStatus = {
+  kind: 'dirty' | 'success' | 'error';
+  message: string;
+};
 
 interface ArduinoCodeStudioProps {
   cluster: VidiXClusterManager;
@@ -83,9 +95,13 @@ export const ArduinoCodeStudio: React.FC<ArduinoCodeStudioProps> = ({
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
   const [cookieSavedBadge, setCookieSavedBadge] = useState(false);
   const [serialInput, setSerialInput] = useState('');
+  const [buildStatus, setBuildStatus] = useState<BuildStatus | null>(null);
+  const [cursorPosition, setCursorPosition] = useState({ line: 1, column: 1 });
 
   // Optional sidebars & previews (Live Hardware Preview & Serial Dock are optional and off by default)
-  const [showLeftSidebar, setShowLeftSidebar] = useState(true);
+  const [showLeftSidebar, setShowLeftSidebar] = useState(
+    () => typeof window === 'undefined' || window.innerWidth >= 1024
+  );
   const [showLivePreview, setShowLivePreview] = useState(false);
   const [showSerialDock, setShowSerialDock] = useState(false);
 
@@ -99,14 +115,80 @@ export const ArduinoCodeStudio: React.FC<ArduinoCodeStudioProps> = ({
     setDraftCode(state.sketchCode);
   }, [state.id, state.sketchCode]);
 
-  const lineCount = draftCode.split('\n').length;
+  useEffect(() => {
+    setBuildStatus(null);
+    setCursorPosition({ line: 1, column: 1 });
+  }, [activeProjectId, state.id]);
 
-  const handleFlash = () => {
-    onSaveActiveCode(draftCode);
-    cluster.updateSketch(state.id, draftCode, activeProject?.name || state.sketchName);
-    cluster.startBoard(state.id);
+  useEffect(() => {
+    if (state.compileError) {
+      setBuildStatus({ kind: 'error', message: state.compileError });
+    }
+  }, [state.compileError]);
+
+  const lineCount = draftCode.split('\n').length;
+  const filename = `${(activeProject?.name || state.sketchName || 'sketch')
+    .replace(/[^a-z0-9_-]+/gi, '_')}${isPythonProject ? '.py' : '.ino'}`;
+
+  const showSavedBadge = () => {
     setCookieSavedBadge(true);
-    setTimeout(() => setCookieSavedBadge(false), 1400);
+    window.setTimeout(() => setCookieSavedBadge(false), 1400);
+  };
+
+  const handleSave = () => {
+    onSaveActiveCode(draftCode);
+    showSavedBadge();
+  };
+
+  const handleDraftChange = (nextCode: string) => {
+    setDraftCode(nextCode);
+    onSaveActiveCode(nextCode);
+    setBuildStatus({ kind: 'dirty', message: 'Source changed — check the build.' });
+    cluster.clearCompileError(state.id);
+  };
+
+  const handleCompile = () => {
+    onSaveActiveCode(draftCode);
+    cluster.clearCompileError(state.id);
+    try {
+      const result = compileSketchForEmulator(draftCode);
+      const languageName = result.language === 'python' ? 'CircuitPython' : 'C++';
+      setBuildStatus({ kind: 'success', message: `${languageName} build succeeded for the emulator.` });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      setBuildStatus({ kind: 'error', message: detail });
+    }
+  };
+
+  const handleCompileAndRun = () => {
+    onSaveActiveCode(draftCode);
+    cluster.clearCompileError(state.id);
+    let languageName: string;
+    try {
+      const result = compileSketchForEmulator(draftCode);
+      languageName = result.language === 'python' ? 'CircuitPython' : 'C++';
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      setBuildStatus({ kind: 'error', message: detail });
+      return;
+    }
+
+    cluster.updateSketch(state.id, draftCode, activeProject?.name || state.sketchName);
+    const board = cluster.getBoard(state.id);
+    if (!board) {
+      setBuildStatus({ kind: 'error', message: 'The selected VIDI X emulator board is no longer available.' });
+      return;
+    }
+    if (board.state.poweredOn) cluster.startBoard(state.id);
+    else cluster.togglePower(state.id);
+
+    const runtimeError = cluster.getBoard(state.id)?.state.compileError;
+    if (runtimeError) {
+      setBuildStatus({ kind: 'error', message: runtimeError });
+    } else {
+      setBuildStatus({ kind: 'success', message: `${languageName} built and started in the VIDI X simulator.` });
+      showSavedBadge();
+    }
   };
 
   const handleExportRealHardware = () => {
@@ -134,7 +216,7 @@ export const ArduinoCodeStudio: React.FC<ArduinoCodeStudioProps> = ({
   };
 
   return (
-    <div className="flex-1 flex overflow-hidden bg-[#080a0f] font-mono text-zinc-100 select-none">
+    <div className="flex-1 min-h-0 flex overflow-hidden bg-[#080a0f] font-mono text-zinc-100">
       {/* Optional Left Sidebar: User Cookie Projects + VIDI X Hardware Cheat Sheet */}
       {showLeftSidebar && (
         <div className="w-72 border-r border-[#222836] bg-[#0b0e15] flex flex-col shrink-0">
@@ -264,14 +346,15 @@ export const ArduinoCodeStudio: React.FC<ArduinoCodeStudioProps> = ({
       )}
 
       {/* Center Column: Code Editor (.ino or .py) */}
-      <div className="flex-1 flex flex-col min-w-0 bg-[#06080c]">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-[#06080c]">
         {/* Editor Action Toolbar */}
-        <div className="h-10 px-3 bg-[#0e121b] border-b border-[#222836] flex items-center justify-between gap-2">
+        <div className="min-h-10 px-3 py-1 bg-[#0e121b] border-b border-[#222836] flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <button
               onClick={() => setShowLeftSidebar((v) => !v)}
               className="p-1 text-zinc-400 hover:text-white bg-[#161b28] border border-[#2c3347] cursor-pointer"
-              title={showLeftSidebar ? 'Hide ROM & Pin Sidebar' : 'Show ROM & Pin Sidebar'}
+              title={showLeftSidebar ? 'Hide Explorer and VIDI X reference' : 'Show Explorer and VIDI X reference'}
+              aria-label={showLeftSidebar ? 'Hide project explorer' : 'Show project explorer'}
             >
               {showLeftSidebar ? (
                 <PanelLeftClose className="w-3.5 h-3.5" />
@@ -280,86 +363,106 @@ export const ArduinoCodeStudio: React.FC<ArduinoCodeStudioProps> = ({
               )}
             </button>
             <FileCode2 className="w-4 h-4 text-amber-300 shrink-0" />
-            <span className="text-xs font-bold text-zinc-100 truncate">
-              {activeProject?.name || state.sketchName}
+            <span className="text-xs font-bold text-zinc-100 truncate" title={filename}>
+              {filename}
             </span>
             <span className="px-1.5 py-0.5 bg-[#1b1b20] border border-zinc-600 text-zinc-200 text-[10px] shrink-0">
-              {isPythonProject ? 'Python (.py)' : 'C++ (.ino)'}
+              {isPythonProject ? 'CircuitPython' : 'C++'}
             </span>
             <span className="px-2 py-0.5 bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 text-[10px] hidden sm:flex items-center gap-1 shrink-0">
               <Cookie className="w-3 h-3" />
-              {cookieSavedBadge ? 'SAVED TO COOKIES ✓' : `COOKIE AUTO-SAVE (${lineCount} LINES)`}
+              {cookieSavedBadge ? 'SAVED TO COOKIES ✓' : `AUTO-SAVE · ${lineCount} LINES`}
             </span>
-            {state.compileError && (
+            {(state.compileError || buildStatus?.kind === 'error') && (
               <span className="px-2 py-0.5 bg-rose-950/80 border border-rose-500/50 text-rose-300 text-[10px] flex items-center gap-1 shrink-0">
                 <AlertTriangle className="w-3 h-3" />
-                COMPILE ERROR
+                BUILD ERROR
               </span>
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <button
+              onClick={handleSave}
+              className="px-2.5 py-1 bg-[#161b28] hover:bg-[#1f2637] text-zinc-200 border border-[#2c3347] text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+              title="Save to browser cookies (Ctrl+S)"
+            >
+              <Save className="w-3 h-3" />
+              SAVE
+            </button>
+            <button
+              onClick={handleCompile}
+              className="px-2.5 py-1 bg-[#161b28] hover:bg-[#1f2637] text-cyan-200 border border-[#2c3347] text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+              title="Compile for the local VIDI X emulator (Ctrl+Shift+B)"
+            >
+              <Check className="w-3 h-3" />
+              CHECK BUILD
+            </button>
+            <button
+              onClick={handleCompileAndRun}
+              className="px-3 py-1 bg-amber-400 hover:bg-amber-300 text-black font-black text-[10px] flex items-center gap-1.5 shadow-[0_0_15px_rgba(251,191,36,0.3)] cursor-pointer"
+              title="Build and run in the VIDI X emulator (Ctrl+Enter) — does not flash hardware"
+            >
+              <Play className="w-3 h-3 fill-current" />
+              BUILD & RUN SIM
+            </button>
+            <a
+              href={isPythonProject ? 'https://code.vidi-x.org/Editor/' : 'https://code.vidi-x.org/'}
+              target="_blank"
+              rel="noreferrer"
+              className="px-2.5 py-1 bg-[#161b28] hover:bg-[#1f2637] text-zinc-200 border border-[#2c3347] text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+              title={isPythonProject
+                ? 'Open the official CircuitPython editor in a new tab. Export .py to move this project there.'
+                : 'Open the official C++ compiler in a new tab. Copy or export .ino to compile and upload to a physical board.'}
+            >
+              <ExternalLink className="w-3 h-3" />
+              OFFICIAL TOOL
+            </a>
             <button
               onClick={async () => {
                 const outCode = isPythonProject
                   ? draftCode
-                  : exportForRealVidiXHardware(
-                      draftCode,
-                      state.sketchName || state.name
-                    );
+                  : exportForRealVidiXHardware(draftCode, state.sketchName || state.name);
                 try {
                   await navigator.clipboard.writeText(outCode);
                   setCopyStatus('copied');
                 } catch {
                   setCopyStatus('error');
                 }
-                setTimeout(() => setCopyStatus('idle'), 2500);
+                window.setTimeout(() => setCopyStatus('idle'), 2500);
               }}
               className="px-2.5 py-1 bg-[#161b28] hover:bg-[#1f2637] text-zinc-300 border border-[#2c3347] text-[10px] font-bold flex items-center gap-1 cursor-pointer"
               title={isPythonProject
                 ? 'Copy Python code to the clipboard'
-                : 'Copy an .ino for the VIDI X compiler without changing your project'}
+                : 'Copy a hardware-ready .ino for the official VIDI X compiler'}
             >
               <Copy className="w-3 h-3" />
               {copyStatus === 'copied'
                 ? 'COPIED!'
                 : copyStatus === 'error'
-                ? 'COPY FAILED'
-                : isPythonProject
-                ? 'COPY .PY'
-                : 'COPY .INO'}
+                  ? 'COPY FAILED'
+                  : isPythonProject
+                    ? 'COPY .PY'
+                    : 'COPY .INO'}
             </button>
-
             <button
               onClick={handleExportRealHardware}
               className="px-2.5 py-1 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-400/50 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
-              title={
-                isPythonProject
-                  ? 'Download code.py to upload to your VIDI X'
-                  : 'Download ready-to-flash Arduino IDE (.ino) sketch for a physical VIDI X v1.1 (ESP32-WROVER)'
-              }
+              title={isPythonProject
+                ? 'Download code.py for a CircuitPython board'
+                : 'Download hardware-ready Arduino .ino for a physical VIDI X v1.1'}
             >
               <Download className="w-3 h-3" />
-              <span>{isPythonProject ? 'EXPORT .PY' : 'EXPORT REAL HW .INO'}</span>
+              <span>{isPythonProject ? 'EXPORT .PY' : 'EXPORT .INO'}</span>
             </button>
-
             <button
               onClick={() => cluster.resetBoard(state.id)}
               className="px-2.5 py-1 bg-[#161b28] hover:bg-[#1f2637] text-zinc-200 border border-[#2c3347] text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+              title="Reboot the emulator board"
             >
               <RotateCcw className="w-3 h-3" />
               REBOOT
             </button>
-
-            <button
-              onClick={handleFlash}
-              className="px-3.5 py-1 bg-amber-400 hover:bg-amber-300 text-black font-black text-[10px] flex items-center gap-1.5 shadow-[0_0_15px_rgba(251,191,36,0.3)] cursor-pointer"
-            >
-              <Play className="w-3 h-3 fill-current" />
-              COMPILE & FLASH
-            </button>
-
-            {/* Optional Serial Console Toggle */}
             <button
               onClick={() => setShowSerialDock((v) => !v)}
               className={`px-2.5 py-1 text-[10px] font-bold border flex items-center gap-1 cursor-pointer ${
@@ -372,8 +475,6 @@ export const ArduinoCodeStudio: React.FC<ArduinoCodeStudioProps> = ({
               <Terminal className="w-3 h-3" />
               <span>SERIAL</span>
             </button>
-
-            {/* Optional Live Hardware Preview Toggle */}
             <button
               onClick={() => setShowLivePreview((v) => !v)}
               className={`px-2.5 py-1 text-[10px] font-bold border flex items-center gap-1 cursor-pointer ${
@@ -381,7 +482,7 @@ export const ArduinoCodeStudio: React.FC<ArduinoCodeStudioProps> = ({
                   ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/50'
                   : 'bg-[#161b28] text-zinc-400 border-[#2c3347] hover:text-zinc-200'
               }`}
-              title="Toggle optional live VIDI X Hardware Preview panel"
+              title="Toggle optional live VIDI X hardware preview"
             >
               {showLivePreview ? (
                 <EyeOff className="w-3 h-3" />
@@ -395,7 +496,7 @@ export const ArduinoCodeStudio: React.FC<ArduinoCodeStudioProps> = ({
 
         {!isPythonProject && needsVidiXDisplayConfig(draftCode) && (
           <div className="px-3 py-2 border-b border-zinc-700 bg-zinc-900 text-zinc-200 text-xs" role="status">
-            This saved sketch is missing the VIDI X display setup. For the VIDI X online compiler, use COPY .INO or EXPORT REAL HW .INO instead of copying the editor text. Your saved code stays unchanged.
+            This saved sketch is missing the VIDI X display setup. For the official VIDI X compiler, use COPY .INO or EXPORT .INO instead of copying the editor text. Your saved code stays unchanged.
           </div>
         )}
         {isPythonProject && /# VIDI X CircuitPython \(.py\)/.test(draftCode) && /mpu\.(roll|pitch)|display\.(fill_rectangle|circle|text)\s*\(/.test(draftCode) && (
@@ -414,31 +515,64 @@ export const ArduinoCodeStudio: React.FC<ArduinoCodeStudioProps> = ({
           </div>
         )}
 
-        {/* Compile Error Banner if any */}
-        {state.compileError && (
-          <div className="px-3 py-2 bg-rose-950/90 border-b border-rose-500/60 text-rose-200 text-xs flex items-center gap-2">
+        <div className="px-3 py-1.5 border-b border-[#222836] bg-[#10141f] text-[10px] text-zinc-400 flex items-center gap-2" role="note">
+          <CircleAlert className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+          <span>
+            Builds run in the local emulator and do not create firmware. For a physical board, export the file and use the official VIDI X tool.
+          </span>
+        </div>
+
+        {(state.compileError || buildStatus?.kind === 'error') && (
+          <div className="px-3 py-2 bg-rose-950/90 border-b border-rose-500/60 text-rose-200 text-xs flex items-center gap-2" role="alert">
             <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
-            <span className="select-text min-w-0 break-words">{state.compileError}</span>
+            <span className="min-w-0 break-words select-text">
+              {buildStatus?.kind === 'error' ? buildStatus.message : state.compileError}
+            </span>
           </div>
         )}
 
-        {/* Code Editor with Line Numbers */}
-        <div className="flex-1 flex overflow-hidden relative">
-          <div className="w-11 py-3 bg-[#080a10] border-r border-[#1a202c] text-right pr-2.5 text-[11px] leading-[1.45rem] text-zinc-600 select-none overflow-hidden">
-            {Array.from({ length: Math.max(1, lineCount) }).map((_, i) => (
-              <div key={i}>{i + 1}</div>
-            ))}
+        {/* VS Code-like file tab and Monaco editor */}
+        <div className="h-8 px-3 bg-[#10141f] border-b border-[#222836] flex items-center justify-between shrink-0">
+          <div className="h-full px-3 border-t-2 border-amber-400 bg-[#0b0f14] flex items-center gap-2 text-[11px] text-zinc-200">
+            <FileCode2 className="w-3.5 h-3.5 text-amber-300" />
+            <span>{filename}</span>
           </div>
-          <textarea
+          <span className="text-[9px] tracking-wide text-zinc-500">LOCAL EMULATOR TARGET</span>
+        </div>
+        <div className="flex-1 min-h-0 overflow-hidden relative">
+          <VidiXMonacoEditor
+            language={isPythonProject ? 'python' : 'cpp'}
             value={draftCode}
-            onChange={(e) => {
-              const next = e.target.value;
-              setDraftCode(next);
-              onSaveActiveCode(next);
-            }}
-            spellCheck={false}
-            className="flex-1 h-full bg-[#05070b] text-emerald-300 p-3 text-xs leading-[1.45rem] font-mono focus:outline-none resize-none select-text overflow-y-auto"
+            onChange={handleDraftChange}
+            onSave={handleSave}
+            onCompile={handleCompile}
+            onCompileAndRun={handleCompileAndRun}
+            onCursorChange={(line, column) => setCursorPosition({ line, column })}
           />
+        </div>
+        <div className="h-6 px-3 bg-[#111722] border-t border-[#202a39] flex items-center justify-between gap-3 shrink-0 text-[10px] text-slate-400" role="status" aria-live="polite">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="text-emerald-300">{isPythonProject ? 'CircuitPython' : 'C++'}</span>
+            <span className="hidden sm:inline">UTF-8</span>
+            <span className="hidden md:inline">Simulator · no firmware flash</span>
+            {buildStatus ? (
+              <span className={`truncate ${
+                buildStatus.kind === 'error'
+                  ? 'text-rose-300'
+                  : buildStatus.kind === 'success'
+                    ? 'text-emerald-300'
+                    : 'text-amber-200'
+              }`}>
+                {buildStatus.kind === 'success' && <Check className="inline w-3 h-3 mr-1" />}
+                {buildStatus.message}
+              </span>
+            ) : state.running ? (
+              <span className="text-emerald-300">RUNNING IN SIMULATOR</span>
+            ) : (
+              <span>READY</span>
+            )}
+          </div>
+          <span className="shrink-0">Ln {cursorPosition.line}, Col {cursorPosition.column}</span>
         </div>
 
         {/* Optional Bottom Integrated Serial Console Dock */}

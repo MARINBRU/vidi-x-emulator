@@ -601,6 +601,13 @@ export class VidiXClusterManager {
     this.emitChange();
   }
 
+  public clearCompileError(boardId: string): void {
+    const inst = this.boards.get(boardId);
+    if (!inst || !inst.state.compileError) return;
+    inst.state.compileError = null;
+    this.emitChange();
+  }
+
   public updateSketch(boardId: string, sketchCode: string, sketchName?: string): void {
     const inst = this.boards.get(boardId);
     if (!inst) return;
@@ -608,6 +615,7 @@ export class VidiXClusterManager {
     inst.state.audio.active = false;
     inst.state.audio.frequency = 0;
     inst.state.sketchCode = sketchCode;
+    inst.state.compileError = null;
     if (sketchName) inst.state.sketchName = sketchName;
     this.emitChange();
   }

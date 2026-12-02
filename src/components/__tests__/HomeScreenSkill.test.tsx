@@ -10,6 +10,7 @@ let root: Root;
 let originalCreate: typeof URL.createObjectURL;
 let originalRevoke: typeof URL.revokeObjectURL;
 let onGoToNetworkMap: () => void;
+let onGoToCodeStudio: () => void;
 
 function button(label: string): HTMLButtonElement {
   const result = Array.from(container.querySelectorAll('button')).find((item) => item.getAttribute('aria-label') === label);
@@ -31,6 +32,7 @@ beforeEach(async () => {
   originalCreate = URL.createObjectURL;
   originalRevoke = URL.revokeObjectURL;
   onGoToNetworkMap = vi.fn();
+  onGoToCodeStudio = vi.fn();
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -49,6 +51,7 @@ beforeEach(async () => {
       onImportProjectsJson={() => {}}
       onGoToBench={() => {}}
       onGoToNetworkMap={onGoToNetworkMap}
+      onGoToCodeStudio={onGoToCodeStudio}
     />);
   });
 });
@@ -92,6 +95,13 @@ describe('home screen C++ skill', () => {
     expect(entry).toBeDefined();
     await act(async () => entry!.click());
     expect(onGoToNetworkMap).toHaveBeenCalledOnce();
+  });
+
+  it('opens the Code Studio from Home', async () => {
+    const entry = Array.from(container.querySelectorAll('button')).find((item) => item.textContent?.trim() === 'Open Code Studio');
+    expect(entry).toBeDefined();
+    await act(async () => entry!.click());
+    expect(onGoToCodeStudio).toHaveBeenCalledOnce();
   });
 
   it('downloads the same Markdown with a stable filename and releases its object URL', async () => {
