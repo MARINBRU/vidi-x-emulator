@@ -381,6 +381,18 @@ const PREMADE_CATALOG: PreMadeProject[] = [
     sketchCode: EXAMPLE_SKETCHES[0].code,
   },
   {
+    id: 'premade-router-emulator',
+    name: 'Router Emulator',
+    subtitle: 'Touch-to-open router dashboard with six connected-device records',
+    description:
+      'Emulates a small Wi-Fi router and lists six fictional connected clients on the VIDI X screen. Touch a row for IP, MAC, link, signal, and traffic details; D-pad and A/B controls also work. All client data is simulated; this project does not connect to Wi-Fi or scan a network.',
+    category: 'hardware-demo',
+    badge: 'TOUCHSCREEN ROUTER DEMO',
+    mode: 'cpp',
+    boardCount: 1,
+    sketchCode: PREMADE_CPP_VARIANTS['premade-router-emulator'],
+  },
+  {
     id: 'premade-synth-scope',
     name: 'Microphone Oscilloscope & Acoustic Synth',
     subtitle: 'Real-Time GPIO 14/36 Mic Waveform Plotter + Piezo Synthesizer',

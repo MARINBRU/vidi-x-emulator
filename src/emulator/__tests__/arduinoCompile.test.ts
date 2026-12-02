@@ -32,7 +32,7 @@ describe('real ESP32 compilation', () => {
             ['MazeExport', exportForRealVidiXHardware(code, 'Maze')],
           ];
         })(),
-        ...(['premade-python-gyro', 'premade-python-quiz', 'premade-sd-logger'] as const).map((id, index) => {
+        ...(['premade-router-emulator', 'premade-python-gyro', 'premade-python-quiz', 'premade-sd-logger'] as const).map((id, index) => {
           const item = PREMADE_PLAYABLE_PROJECTS.find((project) => project.id === id)!;
           return [`Example${index}`, exportForRealVidiXHardware(selectPremadeVariant(item, 'cpp').sketchCode, item.name)];
         }),

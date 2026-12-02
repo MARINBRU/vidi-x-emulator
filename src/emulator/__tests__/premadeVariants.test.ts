@@ -202,7 +202,7 @@ it.runIf(Boolean(process.env.MPY_CROSS))('compiles every Python premade with the
   } finally { rmSync(temp, { recursive: true, force: true }); }
 }, 15000);
 
-it.each(['premade-diagnostics', 'premade-python-quiz', 'premade-block-0', 'premade-3d-maze', 'premade-space-defender'])(
+it.each(['premade-diagnostics', 'premade-python-quiz', 'premade-router-emulator', 'premade-block-0', 'premade-3d-maze', 'premade-space-defender'])(
   '%s handles installed optional touch/RGB libraries and shared SPI', (id) => {
     const temp = mkdtempSync(join(tmpdir(), 'vidix-optional-'));
     try {
@@ -339,7 +339,7 @@ it.runIf(hostCppAvailable)('syntax-checks new C++ hardware exports with host Ard
   const dir = mkdtempSync(join(tmpdir(), 'vidix-cpp-'));
   const includes = fileURLToPath(new URL('./fixtures/arduino_host', import.meta.url));
   try {
-    for (const id of ['premade-python-gyro', 'premade-python-quiz', 'premade-sd-logger']) {
+    for (const id of ['premade-router-emulator', 'premade-python-gyro', 'premade-python-quiz', 'premade-sd-logger']) {
       const path = join(dir, `${id}.cpp`);
       const source = exportForRealVidiXHardware(example(id, 'cpp').sketchCode, id);
       writeFileSync(path, source);
@@ -348,6 +348,33 @@ it.runIf(hostCppAvailable)('syntax-checks new C++ hardware exports with host Ard
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }, 15000);
+
+it.each(['cpp', 'python'] as const)('opens a simulated router client from a touch in %s', async (mode) => {
+  const selected = example('premade-router-emulator', mode);
+  const cluster = new VidiXClusterManager();
+  const board = cluster.getBoards()[0];
+  try {
+    cluster.updateSketch(board.state.id, selected.sketchCode, selected.name);
+    cluster.startBoard(board.state.id);
+    await wait(200);
+    expect(board.state.serialLog.some((line) => line.text.includes('no Wi-Fi scan or network access'))).toBe(true);
+    const listViewPixel = board.display.readPixel(300, 36);
+    cluster.setTouchState(board.state.id, { pressed: true, x: 160, y: 95 });
+    await wait(160);
+    cluster.setTouchState(board.state.id, { pressed: false });
+    await wait(80);
+    const log = board.state.serialLog.map((line) => line.text).join('');
+    expect(log).toContain('Workshop Laptop');
+    expect(log).toContain('192.168.4.102');
+    expect(board.display.readPixel(300, 36)).not.toBe(listViewPixel);
+    cluster.setTouchState(board.state.id, { pressed: true, x: 160, y: 220 });
+    await wait(120);
+    cluster.setTouchState(board.state.id, { pressed: false });
+    await wait(80);
+    expect(board.display.readPixel(300, 36)).toBe(listViewPixel);
+    expect(board.state.compileError).toBeNull();
+  } finally { cluster.stopBoard(board.state.id); }
+}, 4000);
 
 it('selects the answer under each touch on the Python quiz', async () => {
   const cluster = new VidiXClusterManager();
@@ -462,6 +489,14 @@ it('ships the same standalone maze file as the Python premade', async () => {
   const { readFileSync } = await import('node:fs');
   const standalone = readFileSync(new URL('../../../examples/CircuitPythonMaze/code.py', import.meta.url), 'utf8');
   expect(standalone).toBe(example('premade-3d-maze', 'python').sketchCode);
+});
+
+it('ships matching standalone C++ and Python Router Emulator sources', async () => {
+  const { readFileSync } = await import('node:fs');
+  const cpp = readFileSync(new URL('../../../examples/RouterEmulator/RouterEmulator.ino', import.meta.url), 'utf8');
+  const python = readFileSync(new URL('../../../examples/CircuitPythonRouterEmulator/code.py', import.meta.url), 'utf8');
+  expect(cpp).toBe(example('premade-router-emulator', 'cpp').sketchCode);
+  expect(python).toBe(example('premade-router-emulator', 'python').sketchCode);
 });
 
 it('copies a cropped displayio bitmap with CircuitPython skip indices', async () => {

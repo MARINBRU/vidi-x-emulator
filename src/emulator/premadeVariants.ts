@@ -18,6 +18,8 @@ import painter from './premadePython/painter.py?raw';
 import alarm from './premadePython/sensorAlarm.py?raw';
 import messenger from './premadePython/messenger.py?raw';
 import quiz from './premadePython/quiz.py?raw';
+import routerEmulatorPython from './premadePython/routerEmulator.py?raw';
+import routerEmulatorCpp from './premadeCpp/routerEmulator.ino?raw';
 import gyroCpp from './premadeCpp/gyro.ino?raw';
 import quizCpp from './premadeCpp/quiz.ino?raw';
 import bridgeCpp from './premadeCpp/bridge.ino?raw';
@@ -38,6 +40,7 @@ export const PREMADE_PYTHON_VARIANTS: Record<string, string> = {
   'premade-synth-scope': join(base, scope),
   'premade-sd-logger': join(base, bridgePython),
   'premade-python-quiz': PYTHON_QUIZ,
+  'premade-router-emulator': routerEmulatorPython,
   'premade-block-0': join(base, touch, painter),
   'premade-block-1': join(base, alarm),
   'premade-block-2': join(base, network, lights, messenger),
@@ -47,6 +50,7 @@ export const PREMADE_PYTHON_VARIANTS: Record<string, string> = {
 };
 
 export const PREMADE_CPP_VARIANTS: Record<string, string> = {
+  'premade-router-emulator': routerEmulatorCpp,
   'premade-python-gyro': gyroCpp,
   'premade-python-quiz': quizCpp,
   'premade-sd-logger': bridgeCpp,
