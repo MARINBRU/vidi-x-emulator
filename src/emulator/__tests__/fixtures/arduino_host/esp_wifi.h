@@ -2,6 +2,7 @@
 #pragma once
 #include <stdint.h>
 #include "esp_err.h"
+#include "esp_idf_version.h"
 
 #define ESP_WIFI_MAX_CONN_NUM 10
 
@@ -49,8 +50,20 @@ typedef struct {
 } wifi_sta_list_t;
 
 int esp_wifi_ap_get_sta_list(wifi_sta_list_t *sta);
-int esp_wifi_ap_get_sta_aid(const uint8_t *mac, uint16_t *aid);
+int esp_wifi_ap_get_sta_aid(const uint8_t mac[6], uint16_t *aid);
 int esp_wifi_set_config(int interface, wifi_config_t *config);
 int esp_wifi_get_config(int interface, wifi_config_t *config);
-int esp_wifi_get_channel(uint8_t *channel);
-int esp_wifi_get_mac(int interface, uint8_t *mac);
+int esp_wifi_get_mac(int interface, uint8_t mac[6]);
+// ESP-IDF 5.4 added the second (5 GHz) channel to this call.
+#if ESP_IDF_VERSION_MAJOR > 5 || (ESP_IDF_VERSION_MAJOR == 5 && ESP_IDF_VERSION_MINOR >= 4)
+typedef enum {
+  WIFI_SECOND_CHAN_NONE = 0,
+  WIFI_SECOND_CHAN_36 = 36,
+  WIFI_SECOND_CHAN_40 = 40,
+  WIFI_SECOND_CHAN_44 = 44,
+  WIFI_SECOND_CHAN_48 = 48,
+} wifi_second_chan_t;
+int esp_wifi_get_channel(uint8_t *primary, wifi_second_chan_t *second);
+#else
+int esp_wifi_get_channel(uint8_t *primary);
+#endif

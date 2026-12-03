@@ -1,5 +1,8 @@
 #pragma once
 #include "Arduino.h"
+// The real Arduino Wi-Fi library pulls the ESP-IDF Wi-Fi types in through
+// WiFiType.h, so the station types are visible right after <WiFi.h>.
+#include "esp_wifi.h"
 
 #define WIFI_AP 2
 

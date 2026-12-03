@@ -356,6 +356,7 @@ it.runIf(hostCppAvailable)('compiles the router client details for every support
     const path = join(dir, 'router.cpp');
     writeFileSync(path, exportForRealVidiXHardware(example('premade-router-emulator', 'cpp').sketchCode, 'premade-router-emulator'));
     const generations = [
+      { major: 5, minor: 5, marker: 'esp_wifi_ap_get_sta_list_with_ip' },
       { major: 5, minor: 1, marker: 'esp_wifi_ap_get_sta_list_with_ip' },
       { major: 4, minor: 4, marker: 'esp_netif_get_sta_list' },
       { major: 4, minor: 0, marker: 'tcpip_adapter_get_sta_list' },
@@ -417,6 +418,108 @@ it('keeps a log of the requests the connected devices make', () => {
 
   const simulatedJs = transpileArduinoSketch(selected.sketchCode).jsCode;
   expect(simulatedJs).not.toContain('recordRouterRequest');
+});
+
+/**
+ * The Arduino IDE and the VIDI X compiler generate function prototypes from the
+ * sketch and inject them into the compiled file. The Arduino IDE injects them
+ * after the include block, other builders inject them right before the first
+ * function. A type that is declared after that point makes the injected
+ * prototype fail to compile, so the sketch declares every type it uses in a
+ * signature above every include.
+ */
+const SKETCH_CONTROL_KEYWORDS = new Set(['if', 'for', 'while', 'switch', 'catch', 'return', 'else', 'do']);
+const FUNCTION_DEFINITION = /^([A-Za-z_][A-Za-z0-9_:<>,\s*&]*?)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^;]*)\)\s*\{\s*$/;
+
+/** Hides the text of raw string literals so the page markup is not read as code. */
+function maskRawStringLiterals(lines: string[]): string[] {
+  const masked: string[] = [];
+  let terminator: string | null = null;
+  for (const line of lines) {
+    if (terminator !== null) {
+      masked.push('');
+      if (line.includes(terminator)) terminator = null;
+      continue;
+    }
+    const start = /R"([A-Za-z0-9_]*)\(/.exec(line);
+    if (!start) {
+      masked.push(line);
+      continue;
+    }
+    const closing = `)${start[1]}"`;
+    if (!line.includes(closing, start.index + start[0].length)) terminator = closing;
+    masked.push('');
+  }
+  return masked;
+}
+
+/** Builds the prototypes the builder would generate from the sketch functions. */
+function generatedPrototypes(lines: string[]): string[] {
+  const prototypes: string[] = [];
+  for (const line of maskRawStringLiterals(lines)) {
+    const match = FUNCTION_DEFINITION.exec(line);
+    if (!match) continue;
+    const name = match[2];
+    if (SKETCH_CONTROL_KEYWORDS.has(name)) continue;
+    const parameters = match[3]
+      .split(',')
+      .map((parameter) => parameter.replace(/=.*$/, '').trim())
+      .filter(Boolean)
+      .join(', ');
+    prototypes.push(`${match[1].trim()} ${name}(${parameters});`);
+  }
+  return prototypes;
+}
+
+function injectGeneratedPrototypes(source: string, placement: 'after-includes' | 'before-first-function'): string {
+  const lines = source.split('\n');
+  const masked = maskRawStringLiterals(lines);
+  const prototypes = generatedPrototypes(lines);
+  if (prototypes.length === 0) return source;
+  const firstFunction = masked.findIndex((line) => FUNCTION_DEFINITION.test(line));
+  let insertion = -1;
+  if (placement === 'after-includes') {
+    for (let index = 0; index < (firstFunction < 0 ? masked.length : firstFunction); index += 1) {
+      if (/^\s*#\s*include\b/.test(masked[index])) insertion = index + 1;
+    }
+  } else {
+    insertion = firstFunction;
+  }
+  if (insertion < 0) return source;
+  return [...lines.slice(0, insertion), ...prototypes, ...lines.slice(insertion)].join('\n');
+}
+
+it.runIf(hostCppAvailable)('compiles the router with generated prototypes injected above the first function', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'vidix-router-prototypes-'));
+  const includes = fileURLToPath(new URL('./fixtures/arduino_host', import.meta.url));
+  try {
+    const path = join(dir, 'router.cpp');
+    const source = exportForRealVidiXHardware(example('premade-router-emulator', 'cpp').sketchCode, 'premade-router-emulator');
+    writeFileSync(path, injectGeneratedPrototypes(source, 'after-includes'));
+    const result = spawnSync('g++', ['-std=c++11', '-fsyntax-only', '-include', join(includes, 'Arduino.h'), '-I', includes, path], { encoding: 'utf8' });
+    expect(result.status, result.stderr).toBe(0);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}, 15000);
+
+it.runIf(hostCppAvailable)('compiles the router with generated prototypes injected before the first function', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'vidix-router-prototypes-'));
+  const includes = fileURLToPath(new URL('./fixtures/arduino_host', import.meta.url));
+  try {
+    const path = join(dir, 'router.cpp');
+    const source = exportForRealVidiXHardware(example('premade-router-emulator', 'cpp').sketchCode, 'premade-router-emulator');
+    writeFileSync(path, injectGeneratedPrototypes(source, 'before-first-function'));
+    const result = spawnSync('g++', ['-std=c++11', '-fsyntax-only', '-include', join(includes, 'Arduino.h'), '-I', includes, path], { encoding: 'utf8' });
+    expect(result.status, result.stderr).toBe(0);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}, 15000);
+
+it('declares every router type above the includes so generated prototypes compile', () => {
+  const sketch = example('premade-router-emulator', 'cpp').sketchCode;
+  const firstInclude = sketch.search(/^\s*#\s*include\b/m);
+  expect(firstInclude).toBeGreaterThan(-1);
+  for (const type of ['struct RouterStationDetails', 'struct RouterClientProfile', 'struct RouterRequestRecord']) {
+    expect(sketch.indexOf(type)).toBeLessThan(firstInclude);
+  }
 });
 
 it('keeps the router page in sync with the JSON the sketch produces', () => {

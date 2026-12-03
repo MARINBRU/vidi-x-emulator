@@ -23,6 +23,61 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
+// The Arduino IDE and the VIDI X compiler generate function prototypes and
+// inject them into the sketch before the first function. A type that is only
+// declared further down makes the generated prototype fail to compile, so
+// every type used in a function signature is declared here, above every
+// include. These types only use built-in C types, so they do not depend on
+// any header.
+struct RouterStationDetails {
+  char ip[16];
+  char mac[18];
+  int rssi;
+  int aid;
+  char phy[16];
+};
+
+// What the router knows about one device, kept even after it disconnects.
+struct RouterClientProfile {
+  bool used;
+  bool connected;
+  char mac[18];
+  char ip[16];
+  char os[24];
+  char platform[24];
+  char browser[24];
+  char language[16];
+  char agent[96];
+  int rssi;
+  int aid;
+  char phy[16];
+  bool touch;
+  unsigned long firstSeen;
+  unsigned long lastSeen;
+  int requests;
+};
+
+// One served HTTP request, so the page can show what each device asked for.
+struct RouterRequestRecord {
+  bool used;
+  unsigned long at;
+  char method[8];
+  char path[48];
+  char ip[16];
+  char os[24];
+  char agent[64];
+};
+
+// Connected-client summary shared between the on-board screen and the
+// physical router block further down. Only the physical block can observe real
+// Wi-Fi clients, so the browser simulator keeps this list empty.
+struct RouterDeviceSummary {
+  char ip[16];
+  char mac[18];
+  int rssi;
+  char os[24];
+};
+
 #define LGFX_USE_V1
 #include <Arduino.h>
 #include <LovyanGFX.hpp>
@@ -55,20 +110,18 @@ const char *ROUTER_PASSWORD = "vidix-demo";
 String routerApSsid = ROUTER_SSID;
 String routerApPassword = ROUTER_PASSWORD;
 
-// Connected-client summary shared between the on-board screen and the
-// physical router block further down. Only the physical block can observe real
-// Wi-Fi clients, so the browser simulator keeps this list empty.
-struct RouterDeviceSummary {
-  char ip[16];
-  char mac[18];
-  int rssi;
-  char os[24];
-};
-
 const int ROUTER_MAX_CLIENTS = 4;
 RouterDeviceSummary routerDeviceSummaries[ROUTER_MAX_CLIENTS] = {};
 int routerDeviceSummaryCount = 0;
 int routerRequestTotal = 0;
+
+// Prototypes for the router helpers. They are repeated here so the sketch also
+// compiles when the compiler does not generate prototypes at all.
+int readRouterStations(RouterStationDetails *stations, int capacity);
+void updateRouterClientProfiles(const RouterStationDetails *stations, int stationCount);
+void refreshRouterDeviceSummaries(const RouterStationDetails *stations, int stationCount);
+void appendRouterDeviceJson(String &body, const RouterClientProfile &profile);
+void appendRouterRequestJson(String &body, const RouterRequestRecord &record);
 
 // LovyanGFX VIDI X v1.1 ILI9341 + shared-SPI XPT2046 touchscreen.
 class LGFX : public lgfx::LGFX_Device {
@@ -253,45 +306,6 @@ String routerPendingSsid = "";
 String routerPendingPassword = "";
 String routerSettingsError = "";
 
-struct RouterStationDetails {
-  IPAddress ip;
-  char mac[18];
-  int rssi;
-  int aid;
-  char phy[16];
-};
-
-// What the router knows about one device, kept even after it disconnects.
-struct RouterClientProfile {
-  bool used;
-  bool connected;
-  char mac[18];
-  char ip[16];
-  char os[24];
-  char platform[24];
-  char browser[24];
-  char language[16];
-  char agent[96];
-  int rssi;
-  int aid;
-  char phy[16];
-  bool touch;
-  unsigned long firstSeen;
-  unsigned long lastSeen;
-  int requests;
-};
-
-// One served HTTP request, so the page can show what each device asked for.
-struct RouterRequestRecord {
-  bool used;
-  unsigned long at;
-  char method[8];
-  char path[48];
-  char ip[16];
-  char os[24];
-  char agent[64];
-};
-
 RouterClientProfile routerClientProfiles[ROUTER_MAX_CLIENTS] = {};
 RouterRequestRecord routerRequestLog[ROUTER_REQUEST_LOG_SIZE] = {};
 int routerRequestLogNext = 0;
@@ -335,14 +349,15 @@ void formatRouterMac(const uint8_t *mac, char *output, size_t outputSize) {
            mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 }
 
-// The Wi-Fi generation a station negotiated with the access point.
-void formatRouterPhyMode(const wifi_sta_info_t &station, char *output, size_t outputSize) {
-#if ESP_IDF_VERSION_MAJOR >= 5
-  if (station.phy_11ax) { snprintf(output, outputSize, "802.11ax"); return; }
-#endif
-  if (station.phy_11n) { snprintf(output, outputSize, "802.11n"); return; }
-  if (station.phy_11g) { snprintf(output, outputSize, "802.11g"); return; }
-  if (station.phy_11b) { snprintf(output, outputSize, "802.11b"); return; }
+// The Wi-Fi generation a station negotiated with the access point. The
+// capabilities are passed as plain flags, so the signature only uses built-in
+// types and the generated prototype compiles wherever the builder injects it.
+void formatRouterPhyMode(bool phy11ax, bool phy11n, bool phy11g, bool phy11b,
+                          char *output, size_t outputSize) {
+  if (phy11ax) { snprintf(output, outputSize, "802.11ax"); return; }
+  if (phy11n) { snprintf(output, outputSize, "802.11n"); return; }
+  if (phy11g) { snprintf(output, outputSize, "802.11g"); return; }
+  if (phy11b) { snprintf(output, outputSize, "802.11b"); return; }
   snprintf(output, outputSize, "Unknown");
 }
 
@@ -375,6 +390,15 @@ const char *identifyRouterBrowser(const String &userAgent) {
   return "Unknown";
 }
 
+// ESP-IDF hands out the client address in network byte order, so the first
+// octet is the lowest byte of the raw value. The address is rebuilt from
+// explicit bytes, which reads the same on every Arduino core and ESP-IDF
+// version instead of depending on how a raw address is reinterpreted.
+IPAddress routerIpFromRawAddress(uint32_t raw) {
+  return IPAddress((uint8_t)(raw & 0xFF), (uint8_t)((raw >> 8) & 0xFF),
+                   (uint8_t)((raw >> 16) & 0xFF), (uint8_t)((raw >> 24) & 0xFF));
+}
+
 // Reads the stations associated with the access point. MAC address and signal
 // come from the Wi-Fi driver; the IPv4 address comes from the DHCP server
 // lease table, so it only appears once a client has taken a lease.
@@ -385,12 +409,20 @@ int readRouterStations(RouterStationDetails *stations, int capacity) {
   int stationCount = (int)wifiStations.num;
   if (stationCount < 0) stationCount = 0;
   if (stationCount > capacity) stationCount = capacity;
+  if (stationCount > ROUTER_MAX_CLIENTS) stationCount = ROUTER_MAX_CLIENTS;
+  IPAddress assignedIps[ROUTER_MAX_CLIENTS];
+  for (int i = 0; i < ROUTER_MAX_CLIENTS; ++i) assignedIps[i] = IPAddress(0, 0, 0, 0);
   for (int i = 0; i < stationCount; ++i) {
-    stations[i].ip = IPAddress(0, 0, 0, 0);
     stations[i].rssi = wifiStations.sta[i].rssi;
     stations[i].aid = -1;
     formatRouterMac(wifiStations.sta[i].mac, stations[i].mac, sizeof(stations[i].mac));
-    formatRouterPhyMode(wifiStations.sta[i], stations[i].phy, sizeof(stations[i].phy));
+#if ESP_IDF_VERSION_MAJOR >= 5
+    const bool phy11ax = wifiStations.sta[i].phy_11ax;
+#else
+    const bool phy11ax = false;
+#endif
+    formatRouterPhyMode(phy11ax, wifiStations.sta[i].phy_11n, wifiStations.sta[i].phy_11g,
+                        wifiStations.sta[i].phy_11b, stations[i].phy, sizeof(stations[i].phy));
     uint16_t aid = 0;
     if (esp_wifi_ap_get_sta_aid(wifiStations.sta[i].mac, &aid) == ESP_OK) stations[i].aid = (int)aid;
   }
@@ -401,7 +433,7 @@ int readRouterStations(RouterStationDetails *stations, int capacity) {
     for (int i = 0; i < stationCount; ++i) {
       for (int j = 0; j < ipStations.num; ++j) {
         if (memcmp(wifiStations.sta[i].mac, ipStations.sta[j].mac, 6) == 0) {
-          stations[i].ip = IPAddress((uint32_t)ipStations.sta[j].ip.addr);
+          assignedIps[i] = routerIpFromRawAddress((uint32_t)ipStations.sta[j].ip.addr);
           break;
         }
       }
@@ -413,7 +445,7 @@ int readRouterStations(RouterStationDetails *stations, int capacity) {
     for (int i = 0; i < stationCount; ++i) {
       for (int j = 0; j < ipStations.num; ++j) {
         if (memcmp(wifiStations.sta[i].mac, ipStations.sta[j].mac, 6) == 0) {
-          stations[i].ip = IPAddress((uint32_t)ipStations.sta[j].ip.addr);
+          assignedIps[i] = routerIpFromRawAddress((uint32_t)ipStations.sta[j].ip.addr);
           break;
         }
       }
@@ -425,13 +457,17 @@ int readRouterStations(RouterStationDetails *stations, int capacity) {
     for (int i = 0; i < stationCount; ++i) {
       for (int j = 0; j < ipStations.num; ++j) {
         if (memcmp(wifiStations.sta[i].mac, ipStations.sta[j].mac, 6) == 0) {
-          stations[i].ip = IPAddress((uint32_t)ipStations.sta[j].ip.addr);
+          assignedIps[i] = routerIpFromRawAddress((uint32_t)ipStations.sta[j].ip.addr);
           break;
         }
       }
     }
   }
 #endif
+
+  for (int i = 0; i < stationCount; ++i) {
+    snprintf(stations[i].ip, sizeof(stations[i].ip), "%s", assignedIps[i].toString().c_str());
+  }
 
   return stationCount;
 }
@@ -479,7 +515,7 @@ void updateRouterClientProfiles(const RouterStationDetails *stations, int statio
     profile.rssi = station.rssi;
     profile.aid = station.aid;
     copyRouterText(profile.phy, sizeof(profile.phy), station.phy);
-    const String stationIp = station.ip.toString();
+    const String stationIp = String(station.ip);
     copyRouterText(profile.ip, sizeof(profile.ip), stationIp == "0.0.0.0" ? "Not assigned" : stationIp);
   }
 }
@@ -544,7 +580,7 @@ void recordRouterRequest() {
 void refreshRouterDeviceSummaries(const RouterStationDetails *stations, int stationCount) {
   routerDeviceSummaryCount = stationCount;
   for (int i = 0; i < stationCount; ++i) {
-    const String deviceIp = stations[i].ip.toString();
+    const String deviceIp = String(stations[i].ip);
     const bool hasAddress = deviceIp != "0.0.0.0";
     snprintf(routerDeviceSummaries[i].ip, sizeof(routerDeviceSummaries[i].ip), "%s",
              hasAddress ? deviceIp.c_str() : "no IP yet");
@@ -1070,7 +1106,7 @@ void handleRouterConsoleCommand(const char *line) {
     const int deviceCount = readRouterStations(devices, ROUTER_MAX_CLIENTS);
     Serial.printf("[Router] %d client(s) connected.\n", deviceCount);
     for (int i = 0; i < deviceCount; ++i) {
-      Serial.printf("  %s  %s  %d dBm  %s\n", devices[i].ip.toString().c_str(), devices[i].mac,
+      Serial.printf("  %s  %s  %d dBm  %s\n", devices[i].ip, devices[i].mac,
                     devices[i].rssi, devices[i].phy);
     }
     return;
@@ -1110,8 +1146,13 @@ void startRouterNetwork() {
     return;
   }
 
-  uint8_t channel = routerApChannel;
-  if (esp_wifi_get_channel(&channel) == ESP_OK) routerApChannel = channel;
+  // esp_wifi_get_channel() changed its signature in ESP-IDF 5.4, so the
+  // channel is read from the access point configuration instead.
+  wifi_config_t apConfig;
+  memset(&apConfig, 0, sizeof(apConfig));
+  if (esp_wifi_get_config(WIFI_IF_AP, &apConfig) == ESP_OK && apConfig.ap.channel > 0) {
+    routerApChannel = apConfig.ap.channel;
+  }
   uint8_t apMac[6] = {0};
   if (esp_wifi_get_mac(WIFI_IF_AP, apMac) == ESP_OK) {
     formatRouterMac(apMac, routerApMac, sizeof(routerApMac));
