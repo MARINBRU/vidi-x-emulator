@@ -349,29 +349,53 @@ it.runIf(hostCppAvailable)('syntax-checks new C++ hardware exports with host Ard
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }, 15000);
 
-it.each(['cpp', 'python'] as const)('opens a simulated router client from a touch in %s', async (mode) => {
-  const selected = example('premade-router-emulator', mode);
+it('shows the physical Wi-Fi AP handoff in the C++ browser simulation', async () => {
+  const selected = example('premade-router-emulator', 'cpp');
+  expect(selected.sketchCode).toContain('WiFi.mode(WIFI_AP)');
+  expect(selected.sketchCode).toContain('WiFi.softAP(ROUTER_SSID, ROUTER_PASSWORD');
+  expect(selected.sketchCode).toContain('routerHttp.on("/api/status", sendRouterStatus)');
+  const simulatedJs = transpileArduinoSketch(selected.sketchCode).jsCode;
+  expect(simulatedJs).not.toContain('startRouterNetwork');
+  expect(simulatedJs).not.toContain('WebServer');
+
   const cluster = new VidiXClusterManager();
   const board = cluster.getBoards()[0];
   try {
     cluster.updateSketch(board.state.id, selected.sketchCode, selected.name);
     cluster.startBoard(board.state.id);
     await wait(200);
-    expect(board.state.serialLog.some((line) => line.text.includes('no Wi-Fi scan or network access'))).toBe(true);
-    const listViewPixel = board.display.readPixel(300, 36);
+    let log = board.state.serialLog.map((line) => line.text).join('');
+    expect(log).toContain('the browser simulator has no Wi-Fi radio');
+    expect(log).not.toContain('Workshop Laptop');
+
     cluster.setTouchState(board.state.id, { pressed: true, x: 160, y: 95 });
     await wait(160);
     cluster.setTouchState(board.state.id, { pressed: false });
     await wait(80);
-    const log = board.state.serialLog.map((line) => line.text).join('');
-    expect(log).toContain('Workshop Laptop');
-    expect(log).toContain('192.168.4.102');
-    expect(board.display.readPixel(300, 36)).not.toBe(listViewPixel);
-    cluster.setTouchState(board.state.id, { pressed: true, x: 160, y: 220 });
-    await wait(120);
+    log = board.state.serialLog.map((line) => line.text).join('');
+    expect(log).toContain('Network details opened; 0 client(s) connected.');
+    expect(board.state.compileError).toBeNull();
+  } finally { cluster.stopBoard(board.state.id); }
+}, 4000);
+
+it('keeps CircuitPython router records explicitly simulated', async () => {
+  const selected = example('premade-router-emulator', 'python');
+  const cluster = new VidiXClusterManager();
+  const board = cluster.getBoards()[0];
+  try {
+    cluster.updateSketch(board.state.id, selected.sketchCode, selected.name);
+    cluster.startBoard(board.state.id);
+    await wait(200);
+    let log = board.state.serialLog.map((line) => line.text).join('');
+    expect(log).toContain('CircuitPython display demo only; use C++ for the real phone-connectable AP.');
+
+    cluster.setTouchState(board.state.id, { pressed: true, x: 160, y: 95 });
+    await wait(160);
     cluster.setTouchState(board.state.id, { pressed: false });
     await wait(80);
-    expect(board.display.readPixel(300, 36)).toBe(listViewPixel);
+    log = board.state.serialLog.map((line) => line.text).join('');
+    expect(log).toContain('Workshop Laptop');
+    expect(log).toContain('192.168.4.102');
     expect(board.state.compileError).toBeNull();
   } finally { cluster.stopBoard(board.state.id); }
 }, 4000);

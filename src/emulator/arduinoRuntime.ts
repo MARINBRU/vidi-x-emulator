@@ -114,6 +114,13 @@ export function transpileArduinoSketch(sourceCode: string): {
     /^[ \t]*\/\/ BEGIN VIDI X LEGACY TONE COMPATIBILITY[^\n]*\n[\s\S]*?^[ \t]*\/\/ END VIDI X LEGACY TONE COMPATIBILITY[^\n]*(?:\n|$)/gm,
     ''
   );
+  // A web browser cannot create a real ESP32 SoftAP or accept Wi-Fi clients.
+  // Keep the physical WebServer/DNSServer implementation for hardware exports,
+  // but omit its marked blocks when running the sketch in the local simulator.
+  code = code.replace(
+    /^[ \t]*\/\/ BEGIN VIDI X PHYSICAL ROUTER NETWORK[^\n]*\n[\s\S]*?^[ \t]*\/\/ END VIDI X PHYSICAL ROUTER NETWORK[^\n]*(?:\n|$)/gm,
+    (block) => block.replace(/[^\n]/g, '')
+  );
 
   // 1. Strip block and line comments (preserving string literals)
   code = stripCommentsPreservingStrings(code);
@@ -1537,6 +1544,8 @@ export class ArduinoSketchVM {
       begin: (ssid = 'VIDI-X-MESH', _pass = '') => {
         cb.onWifiConnect(String(ssid));
       },
+      // The browser simulator cannot host a radio AP or accept physical clients.
+      softAPgetStationNum: () => 0,
       status: () => 3,
       localIP: () => cb.ipAddress,
       macAddress: () => cb.macAddress,

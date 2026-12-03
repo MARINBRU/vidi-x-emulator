@@ -28,6 +28,12 @@ public:
 inline String operator+(const char *s, const String &v) { return String(std::string(s) + v); }
 inline String operator+(const String &a, const String &b) { return String(std::string(a) + std::string(b)); }
 
+class IPAddress {
+public:
+  IPAddress(uint8_t, uint8_t, uint8_t, uint8_t) {}
+  String toString() const { return String("192.168.4.1"); }
+};
+
 struct FakeSerial {
   void begin(int, int = 0, int = -1, int = -1) {}
   template<typename... T> void print(T...) {}

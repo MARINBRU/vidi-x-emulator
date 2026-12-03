@@ -383,9 +383,9 @@ const PREMADE_CATALOG: PreMadeProject[] = [
   {
     id: 'premade-router-emulator',
     name: 'Router Emulator',
-    subtitle: 'Touch-to-open router dashboard with six connected-device records',
+    subtitle: 'C++ creates a phone-connectable Wi-Fi AP and local status page',
     description:
-      'Emulates a small Wi-Fi router and lists six fictional connected clients on the VIDI X screen. Touch a row for IP, MAC, link, signal, and traffic details; D-pad and A/B controls also work. All client data is simulated; this project does not connect to Wi-Fi or scan a network.',
+      'The C++ variant starts a WPA2 2.4 GHz access point on a physical VIDI X and serves a live local page at http://192.168.4.1/. Connect to SSID VIDI-X-Router with password vidix-demo; this isolated AP has no internet uplink. The browser emulator cannot broadcast Wi-Fi, and the CircuitPython variant remains a clearly labelled display simulation.',
     category: 'hardware-demo',
     badge: 'TOUCHSCREEN ROUTER DEMO',
     mode: 'cpp',

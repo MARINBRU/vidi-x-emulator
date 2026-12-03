@@ -1,6 +1,6 @@
-# VIDI X Router Emulator — CircuitPython 9 touchscreen demo.
-# This is a simulation with fictional client records. It does not join Wi-Fi,
-# scan nearby networks, or inspect a real router or LAN.
+# VIDI X Router Emulator — CircuitPython 9 display simulation only.
+# This variant does not create a Wi-Fi access point. Use the C++ variant for
+# a physical VIDI X AP and phone-accessible local status page.
 
 import time
 import board
@@ -135,7 +135,7 @@ def draw_list():
     write_line(back_line, "")
     write_line(title_line, "ROUTER EMULATOR")
     write_line(router_line, "SSID: VIDI-X-LAB   ROUTER: 192.168.4.1")
-    write_line(hint_line, "6 SIMULATED CLIENTS  |  TOUCH A ROW FOR INFO")
+    write_line(hint_line, "SIM ONLY / C++ FOR REAL WI-FI AP")
     for index in range(6):
         marker = " "
         if index == selected_device:
@@ -189,7 +189,7 @@ def handle_touch(x, y):
 
 
 draw_list()
-print("[Router Emulator] Fictional router and six simulated clients; no Wi-Fi scan or network access.")
+print("[Router Emulator] CircuitPython display demo only; use C++ for the real phone-connectable AP.")
 
 while True:
     changed = False
