@@ -349,6 +349,53 @@ it.runIf(hostCppAvailable)('syntax-checks new C++ hardware exports with host Ard
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }, 15000);
 
+it.runIf(hostCppAvailable)('compiles the router client details for every supported ESP-IDF generation', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'vidix-router-idf-'));
+  const includes = fileURLToPath(new URL('./fixtures/arduino_host', import.meta.url));
+  try {
+    const path = join(dir, 'router.cpp');
+    writeFileSync(path, exportForRealVidiXHardware(example('premade-router-emulator', 'cpp').sketchCode, 'premade-router-emulator'));
+    const generations = [
+      { major: 5, minor: 1, marker: 'esp_wifi_ap_get_sta_list_with_ip' },
+      { major: 4, minor: 4, marker: 'esp_netif_get_sta_list' },
+      { major: 4, minor: 0, marker: 'tcpip_adapter_get_sta_list' },
+    ];
+    for (const generation of generations) {
+      const result = spawnSync('g++', [
+        '-std=c++11', '-fsyntax-only',
+        '-include', join(includes, 'Arduino.h'),
+        '-I', includes,
+        `-DVIDI_X_HOST_IDF_VERSION_MAJOR=${generation.major}`,
+        `-DVIDI_X_HOST_IDF_VERSION_MINOR=${generation.minor}`,
+        path,
+      ], { encoding: 'utf8' });
+      expect(result.status, `IDF ${generation.major}.${generation.minor}: ${result.stderr}`).toBe(0);
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}, 15000);
+
+it('reports connected device details on the physical router page', () => {
+  const selected = example('premade-router-emulator', 'cpp');
+  expect(selected.sketchCode).toContain('esp_wifi_ap_get_sta_list(&wifiStations)');
+  expect(selected.sketchCode).toContain(',\\"devices\\":[');
+  expect(selected.sketchCode).toContain('\\",\\"mac\\":\\"');
+  expect(selected.sketchCode).toContain('\\",\\"rssi\\":');
+  expect(selected.sketchCode).toContain(',\\"os\\":\\"');
+  expect(selected.sketchCode).toContain('renderDevices(status.devices)');
+  expect(selected.sketchCode).toContain('identifyRouterClientOs(routerHttp.header("User-Agent"))');
+  expect(selected.sketchCode).toContain("addDeviceField(fields,'IPv4 address'");
+  expect(selected.sketchCode).toContain("addDeviceField(fields,'Wi-Fi MAC'");
+  expect(selected.sketchCode).toContain("addDeviceField(fields,'Signal'");
+  expect(selected.sketchCode).toContain("addDeviceField(fields,'OS'");
+  // The OS label stays unresolved when the device never talks to the page.
+  expect(selected.sketchCode).toContain('return "Not reported";');
+  expect(selected.sketchCode).toContain('Wi-Fi alone cannot identify an operating system.');
+
+  const simulatedJs = transpileArduinoSketch(selected.sketchCode).jsCode;
+  expect(simulatedJs).not.toContain('esp_wifi_ap_get_sta_list');
+  expect(simulatedJs).not.toContain('renderDevices');
+});
+
 it('shows the physical Wi-Fi AP handoff in the C++ browser simulation', async () => {
   const selected = example('premade-router-emulator', 'cpp');
   expect(selected.sketchCode).toContain('WiFi.mode(WIFI_AP)');

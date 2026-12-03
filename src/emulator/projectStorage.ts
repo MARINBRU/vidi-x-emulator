@@ -385,7 +385,7 @@ const PREMADE_CATALOG: PreMadeProject[] = [
     name: 'Router Emulator',
     subtitle: 'C++ creates a phone-connectable Wi-Fi AP and local status page',
     description:
-      'The C++ variant starts a WPA2 2.4 GHz access point on a physical VIDI X and serves a live local page at http://192.168.4.1/. Connect to SSID VIDI-X-Router with password vidix-demo; this isolated AP has no internet uplink. The browser emulator cannot broadcast Wi-Fi, and the CircuitPython variant remains a clearly labelled display simulation.',
+      'The C++ variant starts a WPA2 2.4 GHz access point on a physical VIDI X and serves a live local page at http://192.168.4.1/. The page lists every connected client with its IPv4 address, Wi-Fi MAC, and signal, plus a best-effort OS label taken from that device’s browser request. Connect to SSID VIDI-X-Router with password vidix-demo; this isolated AP has no internet uplink. The browser emulator cannot broadcast Wi-Fi, and the CircuitPython variant remains a clearly labelled display simulation.',
     category: 'hardware-demo',
     badge: 'TOUCHSCREEN ROUTER DEMO',
     mode: 'cpp',

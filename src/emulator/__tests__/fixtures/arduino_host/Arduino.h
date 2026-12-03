@@ -24,13 +24,19 @@ public:
   String() = default;
   String(const std::string &s) : std::string(s) {}
   String(int n) : std::string(std::to_string(n)) {}
+  int indexOf(const char *needle) const {
+    const size_t position = find(needle);
+    return position == npos ? -1 : (int)position;
+  }
 };
 inline String operator+(const char *s, const String &v) { return String(std::string(s) + v); }
 inline String operator+(const String &a, const String &b) { return String(std::string(a) + std::string(b)); }
 
 class IPAddress {
 public:
+  IPAddress() = default;
   IPAddress(uint8_t, uint8_t, uint8_t, uint8_t) {}
+  IPAddress(uint32_t) {}
   String toString() const { return String("192.168.4.1"); }
 };
 

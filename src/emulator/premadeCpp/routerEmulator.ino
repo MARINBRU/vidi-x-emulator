@@ -46,6 +46,20 @@
 const char *ROUTER_SSID = "VIDI-X-Router";
 const char *ROUTER_PASSWORD = "vidix-demo";
 
+// Connected-client summary shared between the on-board screen and the
+// physical router block further down. Only the physical block can observe real
+// Wi-Fi clients, so the browser simulator keeps this list empty.
+struct RouterDeviceSummary {
+  char ip[16];
+  char mac[18];
+  int rssi;
+  char os[24];
+};
+
+const int ROUTER_MAX_CLIENTS = 4;
+RouterDeviceSummary routerDeviceSummaries[ROUTER_MAX_CLIENTS] = {};
+int routerDeviceSummaryCount = 0;
+
 // LovyanGFX VIDI X v1.1 ILI9341 + shared-SPI XPT2046 touchscreen.
 class LGFX : public lgfx::LGFX_Device {
   lgfx::Panel_ILI9341 panel;
@@ -166,6 +180,21 @@ void drawNetworkDetails(int clientCount) {
   printAt(124, 130, COLOR_WHITE, COLOR_BG, "http://192.168.4.1/");
   printAt(13, 153, COLOR_MUTED, COLOR_BG, "INTERNET");
   printAt(124, 153, COLOR_YELLOW, COLOR_BG, "Not provided");
+
+  // Real client details come from the physical router block; the browser
+  // simulator has no radio, so this list stays empty there.
+  if (routerDeviceSummaryCount > 0) {
+    printAt(13, 172, COLOR_MUTED, COLOR_BG, "CLIENTS DETAIL");
+    const int listed = routerDeviceSummaryCount < 2 ? routerDeviceSummaryCount : 2;
+    for (int i = 0; i < listed; ++i) {
+      char line[48];
+      snprintf(line, sizeof(line), "%s %s", routerDeviceSummaries[i].ip, routerDeviceSummaries[i].mac);
+      printAt(13, 186 + i * 12, COLOR_WHITE, COLOR_BG, line);
+    }
+  } else {
+    printAt(13, 172, COLOR_MUTED, COLOR_BG, "NO CLIENT DETAILS YET");
+  }
+
   lcd.fillRect(8, 210, 118, 24, COLOR_SELECTED);
   printAt(19, 217, COLOR_WHITE, COLOR_SELECTED, "< BACK TO ROUTER");
   printAt(145, 221, COLOR_MUTED, COLOR_BG, "B OR TOUCH BACK");
@@ -176,12 +205,187 @@ void drawNetworkDetails(int clientCount) {
 // a JavaScript sketch cannot create a Wi-Fi access point or accept phone sockets.
 #include <DNSServer.h>
 #include <WebServer.h>
+#include <esp_idf_version.h>
+#include <esp_wifi.h>
+#if ESP_IDF_VERSION_MAJOR >= 5
+#include <esp_wifi_ap_get_sta_list.h>
+#elif ESP_IDF_VERSION_MAJOR > 4 || (ESP_IDF_VERSION_MAJOR == 4 && ESP_IDF_VERSION_MINOR >= 1)
+#include <esp_netif_sta_list.h>
+#else
+#include <tcpip_adapter.h>
+#endif
+#include <string.h>
 
 const uint16_t DNS_PORT = 53;
 const IPAddress ROUTER_IP(192, 168, 4, 1);
 const IPAddress ROUTER_SUBNET(255, 255, 255, 0);
 DNSServer routerDns;
 WebServer routerHttp(80);
+unsigned long nextRouterSummaryRefreshAt = 0;
+
+struct RouterStationDetails {
+  IPAddress ip;
+  char mac[18];
+  int rssi;
+};
+
+struct RouterClientProfile {
+  bool active;
+  String ip;
+  String os;
+};
+
+RouterClientProfile routerClientProfiles[ROUTER_MAX_CLIENTS] = {};
+
+void formatRouterMac(const uint8_t *mac, char *output, size_t outputSize) {
+  snprintf(output, outputSize, "%02X:%02X:%02X:%02X:%02X:%02X",
+           mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+}
+
+// Reads the stations associated with the access point. MAC address and signal
+// come from the Wi-Fi driver; the IPv4 address comes from the DHCP server
+// lease table, so it only appears once a client has taken a lease.
+int readRouterStations(RouterStationDetails *stations, int capacity) {
+  wifi_sta_list_t wifiStations = {};
+  if (esp_wifi_ap_get_sta_list(&wifiStations) != ESP_OK) return 0;
+
+  int stationCount = (int)wifiStations.num;
+  if (stationCount < 0) stationCount = 0;
+  if (stationCount > capacity) stationCount = capacity;
+  for (int i = 0; i < stationCount; ++i) {
+    stations[i].ip = IPAddress(0, 0, 0, 0);
+    stations[i].rssi = wifiStations.sta[i].rssi;
+    formatRouterMac(wifiStations.sta[i].mac, stations[i].mac, sizeof(stations[i].mac));
+  }
+
+#if ESP_IDF_VERSION_MAJOR >= 5
+  wifi_sta_mac_ip_list_t ipStations = {};
+  if (esp_wifi_ap_get_sta_list_with_ip(&wifiStations, &ipStations) == ESP_OK) {
+    for (int i = 0; i < stationCount; ++i) {
+      for (int j = 0; j < ipStations.num; ++j) {
+        if (memcmp(wifiStations.sta[i].mac, ipStations.sta[j].mac, 6) == 0) {
+          stations[i].ip = IPAddress((uint32_t)ipStations.sta[j].ip.addr);
+          break;
+        }
+      }
+    }
+  }
+#elif ESP_IDF_VERSION_MAJOR > 4 || (ESP_IDF_VERSION_MAJOR == 4 && ESP_IDF_VERSION_MINOR >= 1)
+  esp_netif_sta_list_t ipStations = {};
+  if (esp_netif_get_sta_list(&wifiStations, &ipStations) == ESP_OK) {
+    for (int i = 0; i < stationCount; ++i) {
+      for (int j = 0; j < ipStations.num; ++j) {
+        if (memcmp(wifiStations.sta[i].mac, ipStations.sta[j].mac, 6) == 0) {
+          stations[i].ip = IPAddress((uint32_t)ipStations.sta[j].ip.addr);
+          break;
+        }
+      }
+    }
+  }
+#else
+  tcpip_adapter_sta_list_t ipStations = {};
+  if (tcpip_adapter_get_sta_list(&wifiStations, &ipStations) == ESP_OK) {
+    for (int i = 0; i < stationCount; ++i) {
+      for (int j = 0; j < ipStations.num; ++j) {
+        if (memcmp(wifiStations.sta[i].mac, ipStations.sta[j].mac, 6) == 0) {
+          stations[i].ip = IPAddress((uint32_t)ipStations.sta[j].ip.addr);
+          break;
+        }
+      }
+    }
+  }
+#endif
+
+  return stationCount;
+}
+
+// The operating system cannot be read from the Wi-Fi association itself, so it
+// is derived from the browser request the device makes to this page. The label
+// stays "Not reported" when a device never asks for the status page.
+const char *identifyRouterClientOs(const String &userAgent) {
+  if (userAgent.length() == 0) return "Not reported";
+  if (userAgent.indexOf("iPhone") >= 0 || userAgent.indexOf("iPad") >= 0 ||
+      userAgent.indexOf("iPod") >= 0) return "iOS / iPadOS";
+  if (userAgent.indexOf("Android") >= 0) return "Android";
+  if (userAgent.indexOf("CrOS") >= 0) return "ChromeOS";
+  if (userAgent.indexOf("Windows NT") >= 0) return "Windows";
+  if (userAgent.indexOf("Macintosh") >= 0 || userAgent.indexOf("Mac OS X") >= 0) return "macOS";
+  if (userAgent.indexOf("Linux") >= 0) return "Linux";
+  return "Unknown";
+}
+
+void updateRouterClientProfiles(const RouterStationDetails *stations, int stationCount) {
+  for (int profileIndex = 0; profileIndex < ROUTER_MAX_CLIENTS; ++profileIndex) {
+    if (!routerClientProfiles[profileIndex].active) continue;
+    bool stillConnected = false;
+    for (int stationIndex = 0; stationIndex < stationCount; ++stationIndex) {
+      if (stations[stationIndex].ip.toString() == routerClientProfiles[profileIndex].ip) {
+        stillConnected = true;
+        break;
+      }
+    }
+    if (!stillConnected) routerClientProfiles[profileIndex].active = false;
+  }
+
+  const String requestIp = routerHttp.client().remoteIP().toString();
+  if (requestIp == "0.0.0.0") return;
+  bool requestIsStation = false;
+  for (int i = 0; i < stationCount; ++i) {
+    if (stations[i].ip.toString() == requestIp) {
+      requestIsStation = true;
+      break;
+    }
+  }
+  if (!requestIsStation) return;
+
+  const char *detectedOs = identifyRouterClientOs(routerHttp.header("User-Agent"));
+  if (strcmp(detectedOs, "Not reported") == 0) return;
+
+  int profileIndex = -1;
+  for (int i = 0; i < ROUTER_MAX_CLIENTS; ++i) {
+    if (routerClientProfiles[i].active && routerClientProfiles[i].ip == requestIp) {
+      profileIndex = i;
+      break;
+    }
+  }
+  if (profileIndex < 0) {
+    for (int i = 0; i < ROUTER_MAX_CLIENTS; ++i) {
+      if (!routerClientProfiles[i].active) {
+        profileIndex = i;
+        break;
+      }
+    }
+  }
+  if (profileIndex < 0) return;
+  routerClientProfiles[profileIndex].active = true;
+  routerClientProfiles[profileIndex].ip = requestIp;
+  routerClientProfiles[profileIndex].os = detectedOs;
+}
+
+String routerClientOsForIp(const String &ip) {
+  for (int i = 0; i < ROUTER_MAX_CLIENTS; ++i) {
+    if (routerClientProfiles[i].active && routerClientProfiles[i].ip == ip) {
+      return routerClientProfiles[i].os;
+    }
+  }
+  return String("Not reported");
+}
+
+// Refreshes the shared summary so the on-board screen shows the same devices
+// as the web page.
+void refreshRouterDeviceSummaries(const RouterStationDetails *stations, int stationCount) {
+  routerDeviceSummaryCount = stationCount;
+  for (int i = 0; i < stationCount; ++i) {
+    const String deviceIp = stations[i].ip.toString();
+    const bool hasAddress = deviceIp != "0.0.0.0";
+    snprintf(routerDeviceSummaries[i].ip, sizeof(routerDeviceSummaries[i].ip), "%s",
+             hasAddress ? deviceIp.c_str() : "no IP yet");
+    snprintf(routerDeviceSummaries[i].mac, sizeof(routerDeviceSummaries[i].mac), "%s", stations[i].mac);
+    routerDeviceSummaries[i].rssi = stations[i].rssi;
+    const String detectedOs = routerClientOsForIp(deviceIp);
+    snprintf(routerDeviceSummaries[i].os, sizeof(routerDeviceSummaries[i].os), "%s", detectedOs.c_str());
+  }
+}
 
 const char ROUTER_PORTAL_PAGE[] = R"VIDIXHTML(
 <!doctype html>
@@ -195,11 +399,15 @@ const char ROUTER_PORTAL_PAGE[] = R"VIDIXHTML(
 :root{color-scheme:dark;font:16px system-ui,sans-serif;background:#0b1220;color:#e6edf7}
 body{max-width:620px;margin:0 auto;padding:24px}
 header,section{border:1px solid #263650;background:#121c2c;border-radius:14px;padding:18px;margin:14px 0}
-h1{font-size:1.35rem;margin:0 0 6px}.muted{color:#a8b8cd;font-size:.9rem}
+h1{font-size:1.35rem;margin:0 0 6px}h2{font-size:1.05rem;margin:0 0 12px}.muted{color:#a8b8cd;font-size:.9rem}
 .grid{display:grid;grid-template-columns:1fr auto;gap:12px 20px;align-items:center}
 .value{font-weight:700;text-align:right}.count{font-size:2rem;color:#42e0a1}
 .badge{display:inline-block;border:1px solid #4d6c8d;border-radius:999px;padding:4px 10px;font-size:.78rem}
-footer{color:#a8b8cd;font-size:.82rem;line-height:1.5}
+.device-list{display:grid;gap:10px}.device{border:1px solid #263650;background:#0b1220;border-radius:10px;padding:12px}
+.device-title{font-weight:700;color:#42e0a1}.device-grid{display:grid;grid-template-columns:105px minmax(0,1fr);gap:7px 10px;margin-top:10px}
+.device-key{color:#a8b8cd}.device-value{text-align:right;overflow-wrap:anywhere;font-weight:600}
+.note,footer{color:#a8b8cd;font-size:.82rem;line-height:1.5}.note{margin:12px 0 0}
+@media(max-width:420px){body{padding:14px}.device-grid{grid-template-columns:88px minmax(0,1fr)}}
 </style>
 </head>
 <body>
@@ -211,8 +419,35 @@ footer{color:#a8b8cd;font-size:.82rem;line-height:1.5}
 <span>Connected devices</span><span class="value count" id="clients">—</span>
 <span>Uptime</span><span class="value" id="uptime">—</span>
 </section>
+<section>
+<h2>Connected devices</h2>
+<div class="device-list" id="deviceList"><div class="muted">Loading device details…</div></div>
+<p class="note">IP address, Wi-Fi MAC, and signal come from the access point. OS is a best-effort label from that device’s browser request; it appears after the device opens this page. Wi-Fi alone cannot identify an operating system.</p>
+</section>
 <footer>This is an isolated local Wi-Fi network. It does not provide internet access or forward traffic to another router. If your phone reports “No internet,” choose to stay connected and open <b>http://192.168.4.1/</b>.</footer>
 <script>
+function addDeviceField(grid,label,value){
+  const key=document.createElement('span');key.className='device-key';key.textContent=label;
+  const data=document.createElement('span');data.className='device-value';data.textContent=value;
+  grid.append(key,data);
+}
+function renderDevices(devices){
+  const list=document.getElementById('deviceList');
+  list.replaceChildren();
+  if(!Array.isArray(devices)||devices.length===0){
+    const empty=document.createElement('div');empty.className='muted';empty.textContent='No Wi-Fi devices are connected.';list.append(empty);return;
+  }
+  devices.forEach((device,index)=>{
+    const card=document.createElement('article');card.className='device';
+    const title=document.createElement('div');title.className='device-title';title.textContent='Device '+(index+1);card.append(title);
+    const fields=document.createElement('div');fields.className='device-grid';
+    addDeviceField(fields,'IPv4 address',device.ip||'Not assigned');
+    addDeviceField(fields,'Wi-Fi MAC',device.mac||'Not available');
+    addDeviceField(fields,'Signal',Number.isFinite(device.rssi)?device.rssi+' dBm':'Not available');
+    addDeviceField(fields,'OS',device.os||'Not reported');
+    card.append(fields);list.append(card);
+  });
+}
 async function refreshStatus(){
   try{
     const response=await fetch('/api/status',{cache:'no-store'});
@@ -222,6 +457,7 @@ async function refreshStatus(){
     document.getElementById('ip').textContent=status.ip;
     document.getElementById('clients').textContent=status.connectedClients;
     document.getElementById('uptime').textContent=status.uptimeSeconds+' s';
+    renderDevices(status.devices);
   }catch(_error){document.getElementById('clients').textContent='offline';}
 }
 refreshStatus();setInterval(refreshStatus,2000);
@@ -231,6 +467,10 @@ refreshStatus();setInterval(refreshStatus,2000);
 )VIDIXHTML";
 
 void sendRouterPortal() {
+  RouterStationDetails devices[ROUTER_MAX_CLIENTS] = {};
+  const int deviceCount = readRouterStations(devices, ROUTER_MAX_CLIENTS);
+  updateRouterClientProfiles(devices, deviceCount);
+  refreshRouterDeviceSummaries(devices, deviceCount);
   routerHttp.sendHeader("Cache-Control", "no-store");
   routerHttp.send(200, "text/html; charset=utf-8", ROUTER_PORTAL_PAGE);
 }
@@ -241,17 +481,37 @@ void redirectToRouterPortal() {
 }
 
 void sendRouterStatus() {
+  RouterStationDetails devices[ROUTER_MAX_CLIENTS] = {};
+  const int deviceCount = readRouterStations(devices, ROUTER_MAX_CLIENTS);
+  updateRouterClientProfiles(devices, deviceCount);
+  refreshRouterDeviceSummaries(devices, deviceCount);
+
   String body;
-  body.reserve(128);
+  body.reserve(640);
   body += "{\"ssid\":\"";
   body += ROUTER_SSID;
   body += "\",\"ip\":\"";
   body += WiFi.softAPIP().toString();
   body += "\",\"connectedClients\":";
-  body += String(WiFi.softAPgetStationNum());
+  body += String(deviceCount);
   body += ",\"uptimeSeconds\":";
   body += String(millis() / 1000);
-  body += "}";
+  body += ",\"devices\":[";
+  for (int i = 0; i < deviceCount; ++i) {
+    if (i > 0) body += ",";
+    const String deviceIp = devices[i].ip.toString();
+    body += "{\"ip\":\"";
+    if (deviceIp == "0.0.0.0") body += "Not assigned";
+    else body += deviceIp;
+    body += "\",\"mac\":\"";
+    body += devices[i].mac;
+    body += "\",\"rssi\":";
+    body += String(devices[i].rssi);
+    body += ",\"os\":\"";
+    body += routerClientOsForIp(deviceIp);
+    body += "\"}";
+  }
+  body += "]}";
   routerHttp.sendHeader("Cache-Control", "no-store");
   routerHttp.send(200, "application/json; charset=utf-8", body);
 }
@@ -273,6 +533,8 @@ void startRouterNetwork() {
   routerHttp.on("/connecttest.txt", redirectToRouterPortal);
   routerHttp.on("/ncsi.txt", redirectToRouterPortal);
   routerHttp.onNotFound(redirectToRouterPortal);
+  const char *requestHeaders[] = {"User-Agent"};
+  routerHttp.collectHeaders(requestHeaders, 1);
   routerHttp.begin();
 
   Serial.printf("[Router] AP ready: %s at http://%s/\n",
@@ -282,6 +544,13 @@ void startRouterNetwork() {
 void serviceRouterNetwork() {
   routerDns.processNextRequest();
   routerHttp.handleClient();
+  const unsigned long now = millis();
+  if (now >= nextRouterSummaryRefreshAt) {
+    nextRouterSummaryRefreshAt = now + 1000;
+    RouterStationDetails devices[ROUTER_MAX_CLIENTS] = {};
+    const int deviceCount = readRouterStations(devices, ROUTER_MAX_CLIENTS);
+    refreshRouterDeviceSummaries(devices, deviceCount);
+  }
 }
 // END VIDI X PHYSICAL ROUTER NETWORK
 
