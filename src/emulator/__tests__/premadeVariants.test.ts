@@ -378,15 +378,22 @@ it('reports connected device details on the physical router page', () => {
   const selected = example('premade-router-emulator', 'cpp');
   expect(selected.sketchCode).toContain('esp_wifi_ap_get_sta_list(&wifiStations)');
   expect(selected.sketchCode).toContain(',\\"devices\\":[');
-  expect(selected.sketchCode).toContain('\\",\\"mac\\":\\"');
-  expect(selected.sketchCode).toContain('\\",\\"rssi\\":');
-  expect(selected.sketchCode).toContain(',\\"os\\":\\"');
+  expect(selected.sketchCode).toContain('body += "{\\"mac\\":";');
+  expect(selected.sketchCode).toContain(',\\"rssi\\":');
+  expect(selected.sketchCode).toContain(',\\"os\\":');
+  expect(selected.sketchCode).toContain(',\\"platform\\":');
+  expect(selected.sketchCode).toContain(',\\"browser\\":');
+  expect(selected.sketchCode).toContain(',\\"phy\\":');
+  expect(selected.sketchCode).toContain(',\\"aid\\":');
+  expect(selected.sketchCode).toContain(',\\"agent\\":');
   expect(selected.sketchCode).toContain('renderDevices(status.devices)');
-  expect(selected.sketchCode).toContain('identifyRouterClientOs(routerHttp.header("User-Agent"))');
-  expect(selected.sketchCode).toContain("addDeviceField(fields,'IPv4 address'");
-  expect(selected.sketchCode).toContain("addDeviceField(fields,'Wi-Fi MAC'");
-  expect(selected.sketchCode).toContain("addDeviceField(fields,'Signal'");
-  expect(selected.sketchCode).toContain("addDeviceField(fields,'OS'");
+  expect(selected.sketchCode).toContain('identifyRouterClientOs(userAgent, platform)');
+  expect(selected.sketchCode).toContain("addField(grid,'IPv4 address'");
+  expect(selected.sketchCode).toContain("addField(grid,'Wi-Fi MAC'");
+  expect(selected.sketchCode).toContain("addField(grid,'Signal'");
+  expect(selected.sketchCode).toContain("addField(grid,'OS'");
+  expect(selected.sketchCode).toContain("addField(grid,'Platform'");
+  expect(selected.sketchCode).toContain("addField(grid,'Browser'");
   // The OS label stays unresolved when the device never talks to the page.
   expect(selected.sketchCode).toContain('return "Not reported";');
   expect(selected.sketchCode).toContain('Wi-Fi alone cannot identify an operating system.');
@@ -396,10 +403,73 @@ it('reports connected device details on the physical router page', () => {
   expect(simulatedJs).not.toContain('renderDevices');
 });
 
+it('keeps a log of the requests the connected devices make', () => {
+  const selected = example('premade-router-emulator', 'cpp');
+  expect(selected.sketchCode).toContain('routerHttp.on("/api/requests", sendRouterRequestLog)');
+  expect(selected.sketchCode).toContain('routerHttp.on("/api/client", sendRouterClientReport)');
+  expect(selected.sketchCode).toContain('recordRouterRequest();');
+  expect(selected.sketchCode).toContain('RouterRequestRecord routerRequestLog[ROUTER_REQUEST_LOG_SIZE]');
+  expect(selected.sketchCode).toContain(',\\"method\\":');
+  expect(selected.sketchCode).toContain(',\\"path\\":');
+  expect(selected.sketchCode).toContain('],\\"requests\\":[');
+  expect(selected.sketchCode).toContain('renderRequests(status.requests)');
+  expect(selected.sketchCode).toContain("request.path==='/api/status'");
+
+  const simulatedJs = transpileArduinoSketch(selected.sketchCode).jsCode;
+  expect(simulatedJs).not.toContain('recordRouterRequest');
+});
+
+it('keeps the router page in sync with the JSON the sketch produces', () => {
+  const selected = example('premade-router-emulator', 'cpp');
+  const sketch = selected.sketchCode;
+  const pageStart = sketch.indexOf('R"VIDIXHTML(') + 'R"VIDIXHTML('.length;
+  const pageEnd = sketch.indexOf(')VIDIXHTML"');
+  expect(pageStart).toBeGreaterThan('R"VIDIXHTML('.length - 1);
+  expect(pageEnd).toBeGreaterThan(pageStart);
+  const page = sketch.slice(pageStart, pageEnd);
+
+  const produced = new Set<string>();
+  for (const match of sketch.matchAll(/body \+= "[^"]*\\"(\w+)\\":/g)) produced.add(match[1]);
+  for (const match of sketch.matchAll(/body \+= "\{\\"(\w+)\\":/g)) produced.add(match[1]);
+
+  const script = page.slice(page.indexOf('<script>') + '<script>'.length, page.indexOf('</script>'));
+  const read = new Set<string>();
+  for (const match of script.matchAll(/(?:status|device|request)\.(\w+)/g)) read.add(match[1]);
+  expect(read.size).toBeGreaterThan(10);
+  for (const field of read) {
+    expect(produced.has(field), `the page reads ${field}, which the sketch does not send`).toBe(true);
+  }
+});
+
+it('renames the access point while it is running', () => {
+  const selected = example('premade-router-emulator', 'cpp');
+  // The radio is reconfigured through the Wi-Fi driver, and the new name is
+  // remembered so it survives a restart.
+  expect(selected.sketchCode).toContain('esp_wifi_set_config(WIFI_IF_AP, &config)');
+  expect(selected.sketchCode).toContain('queueRouterApSettings');
+  expect(selected.sketchCode).toContain('preferences.putString("ssid"');
+  expect(selected.sketchCode).toContain('preferences.getString("ssid"');
+  expect(selected.sketchCode).toContain('routerHttp.on("/api/settings", sendRouterSettings)');
+  expect(selected.sketchCode).toContain("routerHttp.arg(\"ssid\")");
+  expect(selected.sketchCode).toContain("routerHttp.arg(\"password\")");
+  expect(selected.sketchCode).toContain('The network name cannot be empty.');
+  expect(selected.sketchCode).toContain('The password must be at least 8 characters');
+  // The screen shows the live network name, not the compiled-in default.
+  expect(selected.sketchCode).toContain('snprintf(line, sizeof(line), "SSID: %s", routerApSsid.c_str());');
+  expect(selected.sketchCode).toContain('String routerApSsid = ROUTER_SSID;');
+  // A serial console can rename the network without a phone.
+  expect(selected.sketchCode).toContain('handleRouterConsoleCommand');
+  expect(selected.sketchCode).toContain('ssid <name>');
+
+  const simulatedJs = transpileArduinoSketch(selected.sketchCode).jsCode;
+  expect(simulatedJs).not.toContain('esp_wifi_set_config');
+  expect(simulatedJs).not.toContain('handleRouterConsoleCommand');
+});
+
 it('shows the physical Wi-Fi AP handoff in the C++ browser simulation', async () => {
   const selected = example('premade-router-emulator', 'cpp');
   expect(selected.sketchCode).toContain('WiFi.mode(WIFI_AP)');
-  expect(selected.sketchCode).toContain('WiFi.softAP(ROUTER_SSID, ROUTER_PASSWORD');
+  expect(selected.sketchCode).toContain('WiFi.softAP(routerApSsid.c_str(), routerApPassword.c_str()');
   expect(selected.sketchCode).toContain('routerHttp.on("/api/status", sendRouterStatus)');
   const simulatedJs = transpileArduinoSketch(selected.sketchCode).jsCode;
   expect(simulatedJs).not.toContain('startRouterNetwork');

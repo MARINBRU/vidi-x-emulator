@@ -28,6 +28,12 @@ if (!strProto.toFloat) {
     return parseFloat(this) || 0;
   };
 }
+// Arduino String exposes c_str(); the simulator uses plain JavaScript strings.
+if (!strProto.c_str) {
+  strProto.c_str = function (this: string) {
+    return this;
+  };
+}
 if (!strProto.__vidiIndexOfPatched) {
   const origIndexOf = String.prototype.indexOf;
   strProto.__vidiIndexOfPatched = true;

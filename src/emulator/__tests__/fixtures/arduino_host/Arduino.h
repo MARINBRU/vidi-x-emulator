@@ -46,6 +46,7 @@ struct FakeSerial {
   template<typename... T> void println(T...) {}
   template<typename... T> void printf(T...) {}
   int available() { return 0; }
+  int read() { return -1; }
   String readString() { return String(); }
 };
 extern FakeSerial Serial, Serial2;
