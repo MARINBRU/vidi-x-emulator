@@ -29,6 +29,7 @@ import { DEFAULT_STARTER_CPP, UserProject } from '../emulator/projectStorage';
 import { VidiXBoardView } from './VidiXBoardView';
 import { VidiXMonacoEditor } from './VidiXMonacoEditor';
 import { VidiXLanguage } from './vidiXCompletions';
+import { submitToOfficialVidiXCompiler } from './officialVidiXCompiler';
 
 type BuildStatus = {
   kind: 'dirty' | 'success' | 'error';
@@ -157,6 +158,25 @@ export const ArduinoCodeStudio: React.FC<ArduinoCodeStudioProps> = ({
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       setBuildStatus({ kind: 'error', message: detail });
+    }
+  };
+
+  const handleOfficialCompile = () => {
+    onSaveActiveCode(draftCode);
+
+    try {
+      const hardwareCode = exportForRealVidiXHardware(
+        draftCode,
+        state.sketchName || state.name
+      );
+      submitToOfficialVidiXCompiler(hardwareCode, filename);
+      setBuildStatus({
+        kind: 'dirty',
+        message: 'Sent the hardware-ready sketch to VIDI X. Their compile may take a couple of minutes; use Upload! in the result tab to flash the board.',
+      });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      setBuildStatus({ kind: 'error', message: `Could not open the VIDI X compiler: ${detail}` });
     }
   };
 
@@ -406,18 +426,28 @@ export const ArduinoCodeStudio: React.FC<ArduinoCodeStudioProps> = ({
               <Play className="w-3 h-3 fill-current" />
               BUILD & RUN SIM
             </button>
-            <a
-              href={isPythonProject ? 'https://code.vidi-x.org/Editor/' : 'https://code.vidi-x.org/'}
-              target="_blank"
-              rel="noreferrer"
-              className="px-2.5 py-1 bg-[#161b28] hover:bg-[#1f2637] text-zinc-200 border border-[#2c3347] text-[10px] font-bold flex items-center gap-1 cursor-pointer"
-              title={isPythonProject
-                ? 'Open the official CircuitPython editor in a new tab. Export .py to move this project there.'
-                : 'Open the official C++ compiler in a new tab. Copy or export .ino to compile and upload to a physical board.'}
-            >
-              <ExternalLink className="w-3 h-3" />
-              OFFICIAL TOOL
-            </a>
+            {isPythonProject ? (
+              <a
+                href="https://code.vidi-x.org/Editor/"
+                target="_blank"
+                rel="noreferrer"
+                className="px-2.5 py-1 bg-[#161b28] hover:bg-[#1f2637] text-zinc-200 border border-[#2c3347] text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                title="Open the official CircuitPython editor in a new tab. Export .py to move this project there."
+              >
+                <ExternalLink className="w-3 h-3" />
+                OFFICIAL PYTHON EDITOR
+              </a>
+            ) : (
+              <button
+                type="button"
+                onClick={handleOfficialCompile}
+                className="px-2.5 py-1 bg-[#161b28] hover:bg-[#1f2637] text-emerald-200 border border-emerald-700 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                title="Send a hardware-ready .ino to the official VIDI X compiler in a new tab. It can take a couple of minutes; click Upload! there to flash the board."
+              >
+                <ExternalLink className="w-3 h-3" />
+                COMPILE ON VIDI X
+              </button>
+            )}
             <button
               onClick={async () => {
                 const outCode = isPythonProject
@@ -518,7 +548,9 @@ export const ArduinoCodeStudio: React.FC<ArduinoCodeStudioProps> = ({
         <div className="px-3 py-1.5 border-b border-[#222836] bg-[#10141f] text-[10px] text-zinc-400 flex items-center gap-2" role="note">
           <CircleAlert className="w-3.5 h-3.5 text-amber-300 shrink-0" />
           <span>
-            Builds run in the local emulator and do not create firmware. For a physical board, export the file and use the official VIDI X tool.
+            {isPythonProject
+              ? 'The local Python build is only a simulation. Export .py for a physical board and use the official CircuitPython workflow.'
+              : 'CHECK BUILD and BUILD & RUN SIM are local only. COMPILE ON VIDI X sends a hardware-ready .ino to their compiler; the result tab has the physical-board Upload! control.'}
           </span>
         </div>
 

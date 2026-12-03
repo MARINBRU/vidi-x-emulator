@@ -29,6 +29,7 @@ import {
   setActiveProjectIdCookie,
 } from './emulator/projectStorage';
 import { ButtonId } from './emulator/types';
+import { shouldRouteHardwareKeyboard } from './components/keyboardInput';
 
 const ArduinoCodeStudio = lazy(() =>
   import('./components/ArduinoCodeStudio').then((module) => ({ default: module.ArduinoCodeStudio }))
@@ -185,9 +186,7 @@ export function App() {
     };
 
     const handleKey = (e: KeyboardEvent, pressed: boolean) => {
-      if (activeTab === 'home' || activeTab === 'network') return;
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (!shouldRouteHardwareKeyboard(activeTab, e.target, document.activeElement)) return;
       const currentBoards = cluster.getBoards();
 
       if (currentBoards.length >= 2) {
