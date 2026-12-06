@@ -87,15 +87,27 @@ function change(client, element, value) {
   element.dispatchEvent(new client.window.Event('input', { bubbles: true }));
   element.dispatchEvent(new client.window.Event('change', { bubbles: true }));
 }
+function tabFor(client, name) {
+  const tabs = Array.from(client.document.querySelectorAll('#chatTabs .chat-tab'));
+  return tabs.find(item => {
+    const label = item.querySelector('span:not(.peer-dot):not(.chat-tab-typing)');
+    if (label) return label.textContent === name;
+    return item.textContent === name;
+  });
+}
 function chooseTextRecipient(client, name) {
-  const select = client.document.querySelector('#recipient');
-  const option = Array.from(select.options).find(item => item.textContent.startsWith(name + ' ('));
-  expect(option).toBeDefined();
-  change(client, select, option.value);
+  const tab = tabFor(client, name);
+  expect(tab).toBeDefined();
+  tab.click();
 }
 function setFiles(client, input, files) {
   Object.defineProperty(input, 'files', { configurable: true, value: files });
   input.dispatchEvent(new client.window.Event('change', { bubbles: true }));
+}
+function pasteInto(client, element, text) {
+  const event = new client.window.Event('paste', { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'clipboardData', { value: { getData: () => text } });
+  element.dispatchEvent(event);
 }
 async function ready(client, names) {
   await vi.waitFor(() => {
@@ -105,9 +117,19 @@ async function ready(client, names) {
 }
 async function received(client, expected) {
   await vi.waitFor(() => {
-    const previews = Array.from(client.document.querySelectorAll('#history .history-preview'));
-    expect(previews.some(pre => pre.textContent === expected)).toBe(true);
+    const texts = Array.from(client.document.querySelectorAll('#chatLog .chat-text'));
+    expect(texts.some(text => text.textContent === expected)).toBe(true);
   }, { timeout: 5000, interval: 10 });
+}
+function messagesIn(client) {
+  return Array.from(client.document.querySelectorAll('#chatLog .chat-message'));
+}
+function lastMessage(client) {
+  const list = messagesIn(client);
+  return list[list.length - 1];
+}
+function buttonByText(root, label) {
+  return Array.from(root.querySelectorAll('button')).find(button => button.textContent === label);
 }
 
 async function openRaw(path, headers = {}) {
@@ -188,20 +210,25 @@ describe('TextShare and LocalShare', () => {
     await ready(b, ['Alpha', 'Gamma']);
     expect(a.document.querySelector('#devicesList').textContent).not.toContain('Other');
 
+    // Every device gets a tab, plus one tab for everybody in the room.
+    expect(tabFor(a, 'Beta')).toBeDefined();
+    expect(tabFor(a, 'Gamma')).toBeDefined();
+    expect(a.document.querySelector('#chatTabs .chat-tab').textContent).toBe('All');
+
     chooseTextRecipient(a, 'Beta');
     const text = '  Hello čžš 😄\n\n<script>not executable</script>  ';
     change(a, a.document.querySelector('#textInput'), text);
     a.document.querySelector('#sendText').click();
     await received(b, text);
-    expect(b.document.querySelector('#history script')).toBeNull();
-    expect(c.document.querySelectorAll('#history .history-item')).toHaveLength(0);
-    expect(other.document.querySelectorAll('#history .history-item')).toHaveLength(0);
+    expect(b.document.querySelector('#chatLog script')).toBeNull();
+    expect(messagesIn(c)).toHaveLength(0);
+    expect(messagesIn(other)).toHaveLength(0);
 
-    change(a, a.document.querySelector('#recipient'), 'ALL');
+    chooseTextRecipient(a, 'All');
     change(a, a.document.querySelector('#textInput'), 'everyone');
     a.document.querySelector('#sendText').click();
     await Promise.all([received(b, 'everyone'), received(c, 'everyone')]);
-    expect(other.document.querySelectorAll('#history .history-item')).toHaveLength(0);
+    expect(messagesIn(other)).toHaveLength(0);
 
     const input = a.document.querySelector('#textInput');
     change(a, input, 'before after');
@@ -214,7 +241,7 @@ describe('TextShare and LocalShare', () => {
     chooseTextRecipient(a, 'Beta');
     b.sockets[0].close();
     await vi.waitFor(() => expect(a.document.querySelector('#devicesList').textContent).not.toContain('Beta'));
-    expect(a.document.querySelector('#recipient').value).toBe('');
+    expect(tabFor(a, 'Beta')).toBeDefined();
     expect(a.document.querySelector('#sendText').disabled).toBe(true);
     expect([...a.errors, ...b.errors, ...c.errors, ...other.errors]).toEqual([]);
   });
@@ -230,37 +257,36 @@ describe('TextShare and LocalShare', () => {
     change(a, a.document.querySelector('#textInput'), largeText);
     a.document.querySelector('#sendText').click();
     await vi.waitFor(() => {
-      expect(b.document.querySelector('#history .history-actions button')).not.toBeNull();
+      expect(b.document.querySelector('#chatLog .chat-block-actions button')).not.toBeNull();
     }, { timeout: 10000, interval: 10 });
-    expect(b.document.querySelector('#history').textContent).toContain('Preview shortened');
-    b.document.querySelector('#history .history-actions button').click();
+    expect(b.document.querySelector('#chatLog').textContent).toContain('Preview shortened');
+    await vi.waitFor(() => expect(buttonByText(lastMessage(b), 'Copy')).toBeDefined(), { timeout: 5000, interval: 10 });
+    buttonByText(lastMessage(b), 'Copy').click();
     await vi.waitFor(() => expect(b.copied()).toBe(largeText), { timeout: 5000, interval: 10 });
 
     const bytes = Buffer.from('First\r\nčžš\r\n\r\n', 'utf8');
     const file = new File([bytes], 'original.txt', { type: 'text/plain' });
     setFiles(a, a.document.querySelector('#fileInput'), [file]);
-    await vi.waitFor(() => expect(a.document.querySelector('#sendFiles').disabled).toBe(false));
-    a.document.querySelector('#sendFiles').click();
+    await vi.waitFor(() => expect(a.document.querySelector('#pendingBlocks').textContent).toContain('original.txt'));
+    a.document.querySelector('#sendText').click();
     await vi.waitFor(() => {
-      expect(b.document.querySelector('#history').textContent).toContain('original.txt from Alpha');
-      const latest = b.document.querySelector('#history .history-item');
-      expect(latest.querySelectorAll('button')).toHaveLength(2);
+      expect(b.document.querySelector('#chatLog').textContent).toContain('original.txt');
+      expect(buttonByText(lastMessage(b), 'Download')).toBeDefined();
     }, { timeout: 10000, interval: 10 });
-    b.document.querySelector('#history .history-item .history-actions button:last-child').click();
+    buttonByText(lastMessage(b), 'Download').click();
     expect(Buffer.from(await b.downloads.at(-1).arrayBuffer())).toEqual(bytes);
 
     setFiles(a, a.document.querySelector('#fileInput'), [new File([], 'empty.txt', { type: 'text/plain' })]);
-    await vi.waitFor(() => expect(a.document.querySelector('#sendFiles').disabled).toBe(false));
-    a.document.querySelector('#sendFiles').click();
+    await vi.waitFor(() => expect(a.document.querySelector('#pendingBlocks').textContent).toContain('empty.txt'));
+    a.document.querySelector('#sendText').click();
     await vi.waitFor(() => {
-      const latest = b.document.querySelector('#history .history-item');
-      expect(latest.textContent).toContain('empty.txt from Alpha');
-      expect(latest.querySelectorAll('button')).toHaveLength(2);
+      const row = Array.from(b.document.querySelectorAll('#chatLog .chat-message')).find(item => item.textContent.includes('empty.txt'));
+      expect(buttonByText(row, 'Download')).toBeDefined();
     }, { timeout: 10000, interval: 10 });
-    b.document.querySelector('#history .history-item .history-actions button:last-child').click();
+    buttonByText(lastMessage(b), 'Download').click();
     expect((await b.downloads.at(-1).arrayBuffer()).byteLength).toBe(0);
     expect([...a.errors, ...b.errors]).toEqual([]);
-  });
+  }, 20000);
 
   it('exchanges text and files with LocalShare in both directions and rejects oversized files', async () => {
     const room = roomName();
@@ -284,7 +310,8 @@ describe('TextShare and LocalShare', () => {
 
     const toLocal = Buffer.from('TextShare bytes\r\n🦊');
     setFiles(text, text.document.querySelector('#fileInput'), [new File([toLocal], 'to-local.txt', { type: 'text/plain' })]);
-    text.document.querySelector('#sendFiles').click();
+    await vi.waitFor(() => expect(text.document.querySelector('#pendingBlocks').textContent).toContain('to-local.txt'));
+    text.document.querySelector('#sendText').click();
     await vi.waitFor(() => expect(local.document.querySelector('a[download="to-local.txt"]')).not.toBeNull(), { timeout: 10000, interval: 10 });
     expect(Buffer.from(await local.downloads.at(-1).arrayBuffer())).toEqual(toLocal);
 
@@ -294,10 +321,10 @@ describe('TextShare and LocalShare', () => {
     const fileInput = local.document.querySelector('#fileInputSingle');
     setFiles(local, fileInput, [new File([fromLocal], 'from-local.txt', { type: 'text/plain' })]);
     await vi.waitFor(() => {
-      const row = Array.from(text.document.querySelectorAll('#history .history-item')).find(item => item.textContent.includes('from-local.txt from Local PC'));
-      expect(row?.querySelectorAll('button')).toHaveLength(2);
+      const row = Array.from(text.document.querySelectorAll('#chatLog .chat-message')).find(item => item.textContent.includes('from-local.txt'));
+      expect(buttonByText(row, 'Download')).toBeDefined();
     }, { timeout: 10000, interval: 10 });
-    text.document.querySelector('#history .history-item .history-actions button:last-child').click();
+    buttonByText(lastMessage(text), 'Download').click();
     expect(Buffer.from(await text.downloads.at(-1).arrayBuffer())).toEqual(fromLocal);
 
     setFiles(local, fileInput, [new File([Buffer.alloc(10 * 1024 * 1024 + 1)], 'too-big.txt', { type: 'text/plain' })]);
@@ -307,5 +334,126 @@ describe('TextShare and LocalShare', () => {
       expect(row?.textContent).toMatch(/too large|maximum/i);
     }, { timeout: 10000, interval: 10 });
     expect([...text.errors, ...local.errors]).toEqual([]);
+  }, 20000);
+
+  it('turns a large paste into its own scrollable block and copies it', async () => {
+    const room = roomName();
+    const a = openClient('text', 'Alpha', room);
+    const b = openClient('text', 'Beta', room);
+    await ready(a, ['Beta']);
+    chooseTextRecipient(a, 'Beta');
+
+    const code = 'function demo() {\n' + '  console.log("hello");\n'.repeat(40) + '}\n';
+    const input = a.document.querySelector('#textInput');
+    pasteInto(a, input, code);
+    await vi.waitFor(() => expect(a.document.querySelector('#pendingBlocks').textContent).toContain('Pasted text'));
+
+    // The bulk text never lands in the message box, so typing stays normal.
+    expect(input.value).toBe('');
+    change(a, input, 'look at this');
+    expect(a.document.querySelector('#sendText').disabled).toBe(false);
+
+    // The pending block can be copied before it is sent.
+    a.document.querySelector('#pendingBlocks .chat-block-actions button').click();
+    await vi.waitFor(() => expect(a.copied()).toBe(code), { timeout: 5000, interval: 10 });
+
+    a.document.querySelector('#sendText').click();
+    await received(b, 'look at this');
+    await vi.waitFor(() => {
+      const block = b.document.querySelector('#chatLog .chat-block-body');
+      expect(block).not.toBeNull();
+      expect(block.textContent).toContain('function demo()');
+    }, { timeout: 10000, interval: 10 });
+    expect(a.document.querySelector('#pendingBlocks').textContent).toBe('');
+    expect([...a.errors, ...b.errors]).toEqual([]);
   });
+
+  it('shows who is typing and keeps the room colours warm', async () => {
+    const room = roomName();
+    const a = openClient('text', 'Alpha', room);
+    const b = openClient('text', 'Beta', room);
+    await ready(a, ['Beta']);
+    await ready(b, ['Alpha']);
+
+    change(a, a.document.querySelector('#textInput'), 'typing something');
+    await vi.waitFor(() => expect(b.document.querySelector('#typingLine').textContent).toContain('Alpha'), { timeout: 5000, interval: 10 });
+    expect(b.document.querySelector('#typingLine').textContent).toContain('is typing');
+
+    // The room colours are warm earth tones, not the usual neon on black.
+    const tab = tabFor(b, 'Alpha');
+    const dot = tab.querySelector('.peer-dot');
+    const color = dot.style.getPropertyValue('--peer-color');
+    const warmPalette = [
+      '#e3a44a', '#c96a4b', '#a8b054', '#d4726f', '#c9a03f',
+      '#b5763f', '#87a05c', '#cf8f6a', '#d99a4a', '#b8894a',
+    ];
+    expect(warmPalette).toContain(color);
+    const red = parseInt(color.slice(1, 3), 16);
+    const blue = parseInt(color.slice(5, 7), 16);
+    expect(red).toBeGreaterThan(blue);
+    expect([...a.errors, ...b.errors]).toEqual([]);
+  });
+
+  it('shares an image and shows it inline in the chat', async () => {
+    const room = roomName();
+    const a = openClient('text', 'Alpha', room);
+    const b = openClient('text', 'Beta', room);
+    await ready(a, ['Beta']);
+    chooseTextRecipient(a, 'Beta');
+
+    const bytes = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+    const image = new File([bytes], 'picture.png', { type: 'image/png' });
+    setFiles(a, a.document.querySelector('#fileInput'), [image]);
+    await vi.waitFor(() => expect(a.document.querySelector('#pendingBlocks').textContent).toContain('picture.png'));
+    a.document.querySelector('#sendText').click();
+
+    await vi.waitFor(() => {
+      const picture = b.document.querySelector('#chatLog .chat-block-media');
+      expect(picture).not.toBeNull();
+      expect(picture.tagName).toBe('IMG');
+    }, { timeout: 10000, interval: 10 });
+    expect(b.document.querySelector('#chatLog').textContent).toContain('picture.png');
+    expect([...a.errors, ...b.errors]).toEqual([]);
+  });
+
+  it('groups the conversation per participant and keeps every block of a message', async () => {
+    const room = roomName();
+    const a = openClient('text', 'Alpha', room);
+    const b = openClient('text', 'Beta', room);
+    const c = openClient('text', 'Gamma', room);
+    await ready(a, ['Beta', 'Gamma']);
+    await ready(b, ['Alpha', 'Gamma']);
+    await ready(c, ['Alpha', 'Beta']);
+
+    // A message for Beta only shows in the Beta tab.
+    chooseTextRecipient(a, 'Beta');
+    change(a, a.document.querySelector('#textInput'), 'just for beta');
+    a.document.querySelector('#sendText').click();
+    await received(b, 'just for beta');
+    chooseTextRecipient(b, 'Alpha');
+    expect(b.document.querySelector('#chatLog').textContent).toContain('just for beta');
+    chooseTextRecipient(b, 'Gamma');
+    expect(b.document.querySelector('#chatLog').textContent).not.toContain('just for beta');
+
+    // A pasted block and a file travel together in one message.
+    chooseTextRecipient(a, 'All');
+    const code = 'const value = 1;\n'.repeat(40);
+    pasteInto(a, a.document.querySelector('#textInput'), code);
+    await vi.waitFor(() => expect(a.document.querySelector('#pendingBlocks').textContent).toContain('Pasted text'));
+    setFiles(a, a.document.querySelector('#fileInput'), [new File([Buffer.from('payload')], 'note.bin', { type: 'application/octet-stream' })]);
+    await vi.waitFor(() => expect(a.document.querySelector('#pendingBlocks').textContent).toContain('note.bin'));
+    change(a, a.document.querySelector('#textInput'), 'two blocks');
+    a.document.querySelector('#sendText').click();
+
+    await vi.waitFor(() => {
+      const row = Array.from(c.document.querySelectorAll('#chatLog .chat-message')).find(item => item.textContent.includes('two blocks'));
+      expect(row?.querySelectorAll('.chat-block')).toHaveLength(2);
+    }, { timeout: 10000, interval: 10 });
+    await vi.waitFor(() => {
+      const row = Array.from(c.document.querySelectorAll('#chatLog .chat-message')).find(item => item.textContent.includes('two blocks'));
+      expect(buttonByText(row, 'Download')).toBeDefined();
+      expect(row.textContent).toContain('const value = 1;');
+    }, { timeout: 10000, interval: 10 });
+    expect([...a.errors, ...b.errors, ...c.errors]).toEqual([]);
+  }, 20000);
 });

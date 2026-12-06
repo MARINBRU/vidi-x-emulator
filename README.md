@@ -128,7 +128,9 @@ The starter and gyro example are tested in the simulator and against strict host
 
 ## TextShare and LocalShare
 
-`/textshare/` lets connected devices paste text, send text files, and copy or download received content. Choose a specific device or all devices. TextShare and LocalShare use the same device rooms, so devices on either page can communicate. TextShare accepts up to 10 MiB per item; larger pasted text is sent as a text file. Files are transferred unchanged, while previews and copied text are decoded as UTF-8.
+`/textshare/` is a small chat room for the devices in the same room. It has one tab for everybody in the room and one tab per device, so a message can go to a single PC or to all of them; a device that leaves keeps its tab, marked as gone, instead of silently turning a private message into a broadcast. Every device gets a name and a warm, earthy colour, and the room shows who is typing.
+
+A large paste (a block of code, for example) is detected automatically and becomes its own scrollable block instead of flooding the message box, so the conversation can carry on normally while the block rides along with the next message. The block can be copied before it is sent and after it arrives. Any file can be attached, not only text: images and videos are shown inline, other files arrive as a card with a download button. TextShare and LocalShare use the same device rooms, so devices on either page can communicate. TextShare accepts up to 10 MiB per item; larger pasted text is sent as a text file. Files are transferred unchanged, while previews and copied text are decoded as UTF-8.
 
 Devices normally discover each other when they have the same public IP address. If they do not appear, enter the same optional room code on both devices (also supported by LocalShare). Room codes are not passwords, so share only with trusted devices. TextShare relays content through the server in memory without writing it to disk; its history is held in the browser tab until cleared, refreshed, or closed.
 

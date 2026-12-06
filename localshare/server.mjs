@@ -340,7 +340,8 @@ function handleClientMessage(client, rawText, joinRoom) {
     case 'relay-ack':
     case 'relay-end':
     case 'relay-cancel':
-    case 'text-share': {
+    case 'text-share':
+    case 'chat-typing': {
       const room = rooms.get(client.roomKey);
       if (!room) return;
       const targetId = msg.targetId;
