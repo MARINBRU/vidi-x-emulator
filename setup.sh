@@ -52,6 +52,10 @@ git pull origin arena/92418b6e-vidi-x-emulator
 npm install --legacy-peer-deps
 npm run build
 
+# Build sitemap.xml and robots.txt. They go to the site root, not into the
+# emulator folder, because they describe the whole site.
+node "$SCRIPT_DIR/scripts/seo/build-sitemap.mjs" "$SCRIPT_DIR/dist-seo"
+
 # 5. Deploy VIDI X Emulator to /var/www/html/vidix-emulator
 echo "[5/8] Deploying /vidix-emulator, /localshare, /textshare, and /htmlstudio static files..."
 sudo mkdir -p /var/www/html/vidix-emulator
@@ -70,6 +74,28 @@ sudo cp "$SCRIPT_DIR"/textshare/{index.html,style.css,app.js} /var/www/html/text
 sudo mkdir -p /var/www/html/htmlstudio
 sudo cp "$SCRIPT_DIR"/htmlstudio/{index.html,style.css,app.js} /var/www/html/htmlstudio/
 
+# Publish the sitemap and robots.txt at the site root so every search engine
+# can find the pages, and publish the IndexNow key file that proves ownership.
+sudo cp "$SCRIPT_DIR/dist-seo/sitemap.xml" /var/www/html/sitemap.xml
+sudo cp "$SCRIPT_DIR/dist-seo/robots.txt" /var/www/html/robots.txt
+
+# The IndexNow key file proves ownership of the host, so it has to be
+# reachable at the site root under its own name.
+INDEXNOW_KEY_FILE="$SCRIPT_DIR/scripts/seo/indexnow.key"
+if [[ -f "$INDEXNOW_KEY_FILE" ]]; then
+  INDEXNOW_KEY="$(tr -d '[:space:]' < "$INDEXNOW_KEY_FILE")"
+  if [[ -f "$SCRIPT_DIR/dist-seo/$INDEXNOW_KEY.txt" ]]; then
+    sudo cp "$SCRIPT_DIR/dist-seo/$INDEXNOW_KEY.txt" "/var/www/html/$INDEXNOW_KEY.txt"
+  fi
+fi
+
+# Publish the Bing site verification file when one is present. It is not in the
+# repository because it belongs to the Bing account.
+if [[ -f "$SCRIPT_DIR/scripts/seo/BingSiteAuth.xml" ]]; then
+  sudo cp "$SCRIPT_DIR/scripts/seo/BingSiteAuth.xml" /var/www/html/BingSiteAuth.xml
+  echo "Published BingSiteAuth.xml for Bing Webmaster Tools verification."
+fi
+
 # Update root homepage /var/www/html/index.html
 sudo tee /var/www/html/index.html > /dev/null << 'EOF'
 <!DOCTYPE html>
@@ -77,23 +103,58 @@ sudo tee /var/www/html/index.html > /dev/null << 'EOF'
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Marin Brusić</title>
+  <title>marinbrusic.from.hr — VIDI X Emulator, LAN Sharing Tools and a Live HTML Editor</title>
+  <meta name="description" content="Projects by Marin Brusic: a VIDI X ESP32 hardware and Arduino sketch emulator, LAN file and text sharing tools, and a live HTML editor." />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://marinbrusic.from.hr/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="marinbrusic.from.hr — Projects" />
+  <meta property="og:description" content="A VIDI X ESP32 emulator, LAN sharing tools for files and text, and a live HTML editor." />
+  <meta property="og:url" content="https://marinbrusic.from.hr/" />
+  <meta property="og:site_name" content="marinbrusic.from.hr" />
+  <meta name="twitter:card" content="summary" />
   <style>
-    body { background: #141416; color: #e4e4e7; font-family: monospace; padding: 40px; }
+    body { background: #141416; color: #e4e4e7; font-family: monospace; padding: 40px; line-height: 1.6; }
+    h1 { font-size: 26px; margin: 0 0 6px; }
+    .tagline { color: #a1a1aa; margin: 0 0 28px; }
     .links { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 14px; }
     a { color: #e4e4e7; border: 1px solid #52525b; padding: 10px 16px; text-decoration: none; display: inline-block; background: #1c1c1f; }
     a:hover { background: #27272a; }
+    .projects { list-style: none; padding: 0; margin: 22px 0 0; max-width: 760px; }
+    .projects li { border-left: 2px solid #3f3f46; padding: 0 0 0 14px; margin-bottom: 18px; }
+    .projects h2 { font-size: 15px; margin: 0 0 4px; }
+    .projects p { margin: 0; color: #a1a1aa; font-size: 13px; }
+    footer { margin-top: 34px; color: #71717a; font-size: 12px; }
   </style>
 </head>
 <body>
   <h1>marinbrusic.from.hr</h1>
-  <p>Projects:</p>
+  <p class="tagline">Hardware emulation, local network sharing, and a live HTML editor.</p>
   <div class="links">
     <a href="/vidix-emulator/">VIDI X Emulator &rarr;</a>
     <a href="/localshare/">LocalShare (LAN File Transfer) &rarr;</a>
     <a href="/textshare/">TextShare (LAN Text Sharing) &rarr;</a>
     <a href="/htmlstudio/">HTML Studio (Live HTML Editor) &rarr;</a>
   </div>
+  <ul class="projects">
+    <li>
+      <h2><a href="/vidix-emulator/">VIDI X Studio</a></h2>
+      <p>Simulate VIDI X boards and their peripherals, write Arduino C++ and CircuitPython sketches, build visual block programs, and run them on a virtual board without the hardware.</p>
+    </li>
+    <li>
+      <h2><a href="/localshare/">LocalShare</a></h2>
+      <p>Send files and text straight to other devices on the same local network. Devices find each other by their public IP, or through a shared room code. Files never touch the disk on the server.</p>
+    </li>
+    <li>
+      <h2><a href="/textshare/">TextShare</a></h2>
+      <p>A small chat room for the devices in a room. One tab per device, typing indicators, images and files of any type, and large pasted code that becomes its own scrollable block.</p>
+    </li>
+    <li>
+      <h2><a href="/htmlstudio/">HTML Studio</a></h2>
+      <p>Write HTML with the rendered page beside it. Several tabs at once, automatic saving in the browser, tag and bracket completion, and a sandboxed preview.</p>
+    </li>
+  </ul>
+  <footer>All tools run on your own network or in your browser.</footer>
 </body>
 </html>
 EOF
@@ -223,12 +284,47 @@ server {
     location / {
         try_files $uri $uri/ =404;
     }
+
+    # 6. The files that the search engines fetch from the site root. The
+    #    content types are set explicitly, so they do not depend on whether
+    #    mime.types is included in the main nginx configuration.
+    location = /sitemap.xml {
+        types { }
+        default_type application/xml;
+        try_files $uri =404;
+    }
+
+    location = /robots.txt {
+        types { }
+        default_type text/plain;
+        try_files $uri =404;
+    }
+
+    location = /BingSiteAuth.xml {
+        types { }
+        default_type application/xml;
+        try_files $uri =404;
+    }
+
+    # The IndexNow key file. Its name changes with the key, so the location
+    # matches any key shaped .txt file at the root.
+    location ~ ^/[A-Za-z0-9-]{8,128}\.txt$ {
+        types { }
+        default_type text/plain;
+        try_files $uri =404;
+    }
 }
 EOF
 
 sudo nginx -t
 sudo systemctl enable --now nginx
 sudo systemctl restart nginx
+
+# 7b. Notify the IndexNow participants (Bing, Yandex, Naver, Seznam, Yep) that
+#     the pages changed. Google does not take part in the protocol and reads
+#     the sitemap instead, so both channels are needed.
+echo "[7b/8] Submitting the sitemap to the IndexNow participants..."
+node "$SCRIPT_DIR/scripts/seo/submit-indexnow.mjs" || true
 
 # 8. Ensure UFW firewall remains locked down
 echo "[8/8] Verifying UFW firewall..."

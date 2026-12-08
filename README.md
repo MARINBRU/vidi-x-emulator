@@ -144,6 +144,20 @@ The workspace lives in cookies scoped to `/htmlstudio`, so it never bloats the r
 
 On the Ubuntu VM, run `bash setup.sh` from the repository to build and deploy the emulator, LocalShare, TextShare, and HTML Studio. Setup attempts to enable network time if the system clock is not synchronized, and it waits up to 15 minutes for apt locks without deleting lock files. If apt reports a repository file is “not valid yet”, check `timedatectl`, the VirtualBox host's clock, and the VM's access to network time (UDP 123); setup does not bypass apt's date checks. The existing LocalShare systemd service handles both sharing pages; no additional Cloudflare Tunnel is needed.
 
+## Search engines
+
+The site is submitted to the search engines through two channels, and both are set up in the repository.
+
+The **sitemap** is the list of pages. `scripts/seo/pages.mjs` is the single list of the pages that should be indexed, with the source files of each one. `scripts/seo/build-sitemap.mjs` writes `sitemap.xml` and `robots.txt` from it, and setup publishes both at the site root. The `lastmod` of a page is the date of the last commit that touched its sources, so it changes only when the content really changed. Every page carries a description, a canonical link, and Open Graph and Twitter card tags, so the pages also look right when they are shared in a chat or on a social network.
+
+The **push channel** is IndexNow. `scripts/seo/submit-indexnow.mjs` tells the participants that the pages changed the moment a deploy finishes. IndexNow reaches Bing, Yandex, Naver, Seznam and Yep. Google does not take part in the protocol, so Google keeps reading the sitemap, and the Google workflow is unchanged.
+
+To prove that the site owns the host, the key in `scripts/seo/indexnow.key` is published at the site root as `<key>.txt`. The key is not a secret in the usual sense: the protocol makes it public on purpose, so it is kept in the repository and stays the same across deploys. Set `INDEXNOW_KEY` to use a different one, and set `INDEXNOW_DRYRUN=1` to print the request without sending it. A failed ping is reported and never breaks the deploy.
+
+Bing Webmaster Tools is where the site itself has to be added by hand, because that needs an account. The quickest way, if the site is already verified in Google Search Console, is to sign in at [bing.com/webmasters](https://www.bing.com/webmasters), choose **Import**, sign in with the same Google account, and pick the site. Bing verifies it and brings the sitemaps across. To verify without Google, download `BingSiteAuth.xml` from Bing Webmaster Tools and save it as `scripts/seo/BingSiteAuth.xml`; setup publishes it at the site root. That file is not in the repository, because it belongs to the Bing account.
+
+`scripts/seo/README.md` has the details, including how to check that the files are being served.
+
 ## Development
 
 ```bash
