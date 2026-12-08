@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>HTML Studio — Live HTML Editor</title>
+  <link rel="stylesheet" href="./style.css" />
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="header-title">
+      <h1>HTML Studio</h1>
+      <span id="storageMode" class="badge">Cookies</span>
+    </div>
+    <nav aria-label="Other pages">
+      <a href="/">Home</a>
+      <a href="/localshare/">LocalShare</a>
+      <a href="/textshare/">TextShare</a>
+      <a href="/vidix-emulator/">VIDI X Emulator</a>
+    </nav>
+  </header>
+
+  <main class="studio" id="studio">
+    <section class="pane editor-pane" aria-labelledby="editor-heading">
+      <div class="pane-head">
+        <h2 id="editor-heading">Editor</h2>
+        <div class="tab-bar" id="tabBar" role="tablist" aria-label="Open documents"></div>
+        <button id="newTab" class="primary" type="button" title="New tab (Ctrl+Alt+T)">+ New tab</button>
+      </div>
+
+      <div class="editor-toolbar">
+        <label class="sr-only" for="docName">Document name</label>
+        <input id="docName" type="text" maxlength="60" placeholder="Untitled" autocomplete="off" />
+        <label class="sr-only" for="openFile">Open an HTML file</label>
+        <input id="openFile" type="file" accept=".html,.htm,text/html" />
+        <button id="copyCode" type="button">Copy</button>
+        <button id="downloadFile" type="button">Download</button>
+        <button id="clearDoc" type="button">Clear</button>
+      </div>
+
+      <div class="code-area">
+        <div id="lineNumbers" class="line-numbers" aria-hidden="true">1</div>
+        <label class="sr-only" for="codeEditor">HTML source</label>
+        <textarea id="codeEditor" spellcheck="false" autocomplete="off"
+          autocapitalize="off" wrap="off"
+          placeholder="&lt;!DOCTYPE html&gt;&#10;&lt;html&gt;&#10;  &lt;body&gt;&#10;    &lt;h1&gt;Hello&lt;/h1&gt;&#10;  &lt;/body&gt;&#10;&lt;/html&gt;"></textarea>
+      </div>
+
+      <div class="status-bar">
+        <span id="saveState" role="status" aria-live="polite">Ready</span>
+        <span id="docStats" class="muted"></span>
+      </div>
+    </section>
+
+    <div class="splitter" id="splitter" role="separator" aria-orientation="vertical" tabindex="0"
+      aria-label="Resize the editor"></div>
+
+    <section class="pane preview-pane" aria-labelledby="preview-heading">
+      <div class="pane-head">
+        <h2 id="preview-heading">Preview</h2>
+        <div class="viewport-buttons" role="group" aria-label="Preview width">
+          <button type="button" data-width="full" class="active">Full</button>
+          <button type="button" data-width="820">Tablet</button>
+          <button type="button" data-width="390">Phone</button>
+        </div>
+        <button id="refreshPreview" type="button">Refresh</button>
+      </div>
+      <div class="preview-stage" id="previewStage">
+        <iframe id="preview" title="Live preview" sandbox="allow-scripts allow-modals allow-popups allow-forms"
+          referrerpolicy="no-referrer"></iframe>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

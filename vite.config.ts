@@ -24,6 +24,12 @@ export default defineConfig({
             res.end();
             return;
           }
+          if (requestUrl.pathname === '/htmlstudio') {
+            res.statusCode = 301;
+            res.setHeader('Location', '/htmlstudio/' + requestUrl.search);
+            res.end();
+            return;
+          }
           const files: Record<string, [string, string]> = {
             '/localshare': ['localshare/index.html', 'text/html; charset=utf-8'],
             '/localshare/': ['localshare/index.html', 'text/html; charset=utf-8'],
@@ -32,6 +38,10 @@ export default defineConfig({
             '/textshare/index.html': ['textshare/index.html', 'text/html; charset=utf-8'],
             '/textshare/style.css': ['textshare/style.css', 'text/css; charset=utf-8'],
             '/textshare/app.js': ['textshare/app.js', 'application/javascript; charset=utf-8'],
+            '/htmlstudio/': ['htmlstudio/index.html', 'text/html; charset=utf-8'],
+            '/htmlstudio/index.html': ['htmlstudio/index.html', 'text/html; charset=utf-8'],
+            '/htmlstudio/style.css': ['htmlstudio/style.css', 'text/css; charset=utf-8'],
+            '/htmlstudio/app.js': ['htmlstudio/app.js', 'application/javascript; charset=utf-8'],
           };
           const file = files[requestUrl.pathname];
           if (file) {

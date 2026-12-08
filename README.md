@@ -134,7 +134,15 @@ A large paste (a block of code, for example) is detected automatically and becom
 
 Devices normally discover each other when they have the same public IP address. If they do not appear, enter the same optional room code on both devices (also supported by LocalShare). Room codes are not passwords, so share only with trusted devices. TextShare relays content through the server in memory without writing it to disk; its history is held in the browser tab until cleared, refreshed, or closed.
 
-On the Ubuntu VM, run `bash setup.sh` from the repository to build and deploy the emulator, LocalShare, and TextShare. Setup attempts to enable network time if the system clock is not synchronized, and it waits up to 15 minutes for apt locks without deleting lock files. If apt reports a repository file is “not valid yet”, check `timedatectl`, the VirtualBox host's clock, and the VM's access to network time (UDP 123); setup does not bypass apt's date checks. The existing LocalShare systemd service handles both sharing pages; no additional Cloudflare Tunnel is needed.
+## HTML Studio
+
+`/htmlstudio/` is a live HTML editor. The code sits on the left and the rendered page updates on the right while you type. It has several tabs, so a few pages can be open at once, and every tab is saved automatically in the browser, so a refresh or a restart keeps the work.
+
+Typing is helped along: `Tab` indents the selection, `Enter` opens an indented line, brackets close themselves, and typing `>` after an opening tag adds the matching closing tag. The preview can be shown at full width, at tablet width, or at phone width, and the divider between the two sides can be dragged to resize them. A document can be opened from disk, copied, or downloaded as an `.html` file, and `Ctrl+S` saves right away.
+
+The workspace lives in cookies scoped to `/htmlstudio`, so it never bloats the request headers of the other pages. A workspace too large for that budget moves into local storage instead, and the badge in the header shows which one is in use. The preview runs in a sandboxed frame: scripts work, but the previewed page cannot read the cookies of the studio itself.
+
+On the Ubuntu VM, run `bash setup.sh` from the repository to build and deploy the emulator, LocalShare, TextShare, and HTML Studio. Setup attempts to enable network time if the system clock is not synchronized, and it waits up to 15 minutes for apt locks without deleting lock files. If apt reports a repository file is “not valid yet”, check `timedatectl`, the VirtualBox host's clock, and the VM's access to network time (UDP 123); setup does not bypass apt's date checks. The existing LocalShare systemd service handles both sharing pages; no additional Cloudflare Tunnel is needed.
 
 ## Development
 

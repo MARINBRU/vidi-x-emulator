@@ -6,6 +6,7 @@ echo " marinbrusic.from.hr — Automated Ubuntu Server Setup"
 echo "   • /vidix-emulator  (VIDI X Hardware Emulator)"
 echo "   • /localshare      (Local Network File & Text Sharing)"
 echo "   • /textshare       (Local Network Text Sharing)"
+echo "   • /htmlstudio      (Live HTML Editor)"
 echo "============================================================"
 
 # Package metadata is time-sensitive; unattended upgrades can also hold apt locks.
@@ -52,7 +53,7 @@ npm install --legacy-peer-deps
 npm run build
 
 # 5. Deploy VIDI X Emulator to /var/www/html/vidix-emulator
-echo "[5/8] Deploying /vidix-emulator, /localshare, and /textshare static files..."
+echo "[5/8] Deploying /vidix-emulator, /localshare, /textshare, and /htmlstudio static files..."
 sudo mkdir -p /var/www/html/vidix-emulator
 sudo rm -rf /var/www/html/vidix-emulator/*
 sudo cp -r "$SCRIPT_DIR/dist/"* /var/www/html/vidix-emulator/
@@ -64,6 +65,10 @@ sudo cp "$SCRIPT_DIR/localshare/index.html" /var/www/html/localshare/index.html
 # Deploy TextShare; it uses the same signaling service as LocalShare.
 sudo mkdir -p /var/www/html/textshare
 sudo cp "$SCRIPT_DIR"/textshare/{index.html,style.css,app.js} /var/www/html/textshare/
+
+# Deploy HTML Studio; it is a static page with no server side.
+sudo mkdir -p /var/www/html/htmlstudio
+sudo cp "$SCRIPT_DIR"/htmlstudio/{index.html,style.css,app.js} /var/www/html/htmlstudio/
 
 # Update root homepage /var/www/html/index.html
 sudo tee /var/www/html/index.html > /dev/null << 'EOF'
@@ -87,6 +92,7 @@ sudo tee /var/www/html/index.html > /dev/null << 'EOF'
     <a href="/vidix-emulator/">VIDI X Emulator &rarr;</a>
     <a href="/localshare/">LocalShare (LAN File Transfer) &rarr;</a>
     <a href="/textshare/">TextShare (LAN Text Sharing) &rarr;</a>
+    <a href="/htmlstudio/">HTML Studio (Live HTML Editor) &rarr;</a>
   </div>
 </body>
 </html>
@@ -203,7 +209,17 @@ server {
         try_files $uri $uri/ /textshare/index.html;
     }
 
-    # 4. Root Home Page (/)
+    # 4. HTML Studio (/htmlstudio) is a static page with no websocket.
+    location = /htmlstudio {
+        return 301 /htmlstudio/;
+    }
+
+    location /htmlstudio/ {
+        add_header Cache-Control "no-cache";
+        try_files $uri $uri/ /htmlstudio/index.html;
+    }
+
+    # 5. Root Home Page (/)
     location / {
         try_files $uri $uri/ =404;
     }
@@ -225,4 +241,5 @@ echo " DONE! Apps are deployed:"
 echo "   • https://marinbrusic.from.hr/vidix-emulator"
 echo "   • https://marinbrusic.from.hr/localshare"
 echo "   • https://marinbrusic.from.hr/textshare"
+echo "   • https://marinbrusic.from.hr/htmlstudio"
 echo "============================================================"
