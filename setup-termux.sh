@@ -375,15 +375,42 @@ if [[ -n "${VIDIX_CLOUDFLARE_TOKEN:-}" ]]; then
 fi
 
 if [[ -f "$TOKEN_FILE" ]]; then
-  # The cloudflared package in Termux already ships a service that reads the
-  # token from this file, so it only has to be started.
-  #
-  # sv-enable is the Termux command. It removes the "down" file, which is
-  # what tells the supervisor not to start a service, and then starts it.
-  # The plain "sv enable" is a different command and does not do this.
-  sv-enable cloudflared 2>/dev/null || true
-  echo "The tunnel is running against $TOKEN_FILE."
-  echo "Point the tunnel at http://localhost:$HTTP_PORT."
+  # The token is checked before the tunnel is started, because a token that
+  # was never filled in fails later and further away from the cause. The
+  # real one is a long string that starts with "ey", because that is how
+  # the dashboard writes it.
+  if [[ ! -s "$TOKEN_FILE" ]]; then
+    echo "The file $TOKEN_FILE is empty, so the tunnel stays off."
+    echo "Put the token from the dashboard in it, then run: sv-enable cloudflared"
+  elif [[ "$(head -c 2 "$TOKEN_FILE")" != "ey" ]]; then
+    echo "The file $TOKEN_FILE does not hold a Cloudflare token." >&2
+    echo "A token from the dashboard is a long string that starts with \"ey\"." >&2
+    echo "Check that the whole token was pasted in, then run: sv-enable cloudflared" >&2
+  elif [[ ! -d "$SERVICE_DIR/cloudflared" ]]; then
+    # The service of the cloudflared package is not there, so there is
+    # nothing to start. This happens when the package was not installed.
+    echo "The cloudflared package is not installed, so the tunnel stays off." >&2
+    echo "Install it with: pkg install cloudflared" >&2
+    echo "Then run: sv-enable cloudflared" >&2
+  else
+    # The cloudflared package in Termux already ships a service that reads
+    # the token from this file, so it only has to be started.
+    #
+    # sv-enable is the Termux command. It removes the "down" file, which is
+    # what tells the supervisor not to start a service, and then starts it.
+    # The plain "sv enable" is a different command and does not do this.
+    #
+    # What it says is read back, so a tunnel that did not start is not
+    # reported as one that did.
+    if TUNNEL_OUTPUT="$(sv-enable cloudflared 2>&1)"; then
+      echo "The tunnel is running against $TOKEN_FILE."
+      echo "Point the tunnel at http://localhost:$HTTP_PORT."
+    else
+      echo "The tunnel did not start, so it stays off." >&2
+      [[ -n "$TUNNEL_OUTPUT" ]] && echo "$TUNNEL_OUTPUT" | sed 's/^/    /' >&2
+      echo "Read the log with: cat $LOG_DIR/sv/cloudflared/current" >&2
+    fi
+  fi
 else
   echo "No tunnel token found at $TOKEN_FILE, so the tunnel stays off."
   echo "Put the token there, then run: sv-enable cloudflared"
@@ -405,6 +432,18 @@ done
 # its own. It is started with the same command as the others, which removes
 # the down file and lets the supervisor start it.
 sv-enable crond 2>/dev/null || true
+
+# The sv command looks for the services in the place the supervisor uses,
+# and that place is given by SVDIR. The profile sets it, but the profile is
+# only read when a shell starts. A shell that was opened before the
+# packages were installed does not have it, and then the sv command looks
+# in /var/service, which is not there on Android.
+if [[ -z "${SVDIR:-}" ]]; then
+  echo ""
+  echo " This shell was opened before the packages were installed, so it does"
+  echo " not know where the services are. Open a new Termux session, or run:"
+  echo "   . $PREFIX/etc/profile.d/start-services.sh"
+fi
 
 # The site has to come back after the phone is restarted. Termux:Boot runs
 # the scripts in this folder when the phone starts.
