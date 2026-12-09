@@ -162,6 +162,8 @@ Bing Webmaster Tools is where the site itself has to be added by hand, because t
 
 The site runs on a plain Linux server: nginx serves the files, a small Node service handles the WebSocket relay for the sharing pages, and a Cloudflare Tunnel puts it on the internet without opening a port. `setup.sh` prepares all of that.
 
+The page at the site root is `site/home.html`. It is a menu: the name of the site and the four tools, with nothing else on it, so that nothing has to be read before the page can be used. `scripts/__tests__/homepage.test.mjs` holds it to that.
+
 It runs on a Raspberry Pi as well as on an x86 server. The Pi needs Raspberry Pi OS 64-bit, and the same script does the work:
 
 ```bash
