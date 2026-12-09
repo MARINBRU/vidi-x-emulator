@@ -1,0 +1,38 @@
+name: Deploy to the server
+
+# The server pulls the change by itself when this workflow asks it to. The
+# workflow does not need any access to the server: it only sends a request to
+# the deploy hook, and the hook on the server does the work.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ask the server to deploy
+        env:
+          DEPLOY_HOOK_URL: ${{ secrets.DEPLOY_HOOK_URL }}
+          DEPLOY_HOOK_SECRET: ${{ secrets.DEPLOY_HOOK_SECRET }}
+        run: |
+          if [ -z "$DEPLOY_HOOK_URL" ] || [ -z "$DEPLOY_HOOK_SECRET" ]; then
+            echo "DEPLOY_HOOK_URL and DEPLOY_HOOK_SECRET have to be set as repository secrets."
+            exit 1
+          fi
+
+          # The hook checks this signature itself, so the request is refused
+          # when the secret does not match.
+          body='{"ref":"refs/heads/main"}'
+          signature=$(printf '%s' "$body" | openssl dgst -sha256 -hmac "$DEPLOY_HOOK_SECRET" -hex | sed 's/^.* //')
+
+          curl --fail --silent --show-error \
+            --retry 3 --retry-delay 5 \
+            -X POST \
+            -H "X-Hub-Signature-256: sha256=$signature" \
+            -H "Content-Type: application/json" \
+            --data "$body" \
+            "$DEPLOY_HOOK_URL"
+
+          echo "The server was asked to deploy."

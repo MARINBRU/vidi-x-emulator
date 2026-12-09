@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TextShare — Chat Room for Devices on the Same Network</title>
+  <meta name="description" content="A small chat room for the devices on your network: one tab per device, typing indicators, images, files, and pasted code blocks." />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://marinbrusic.from.hr/textshare/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="TextShare — Chat Room for Devices on the Same Network" />
+  <meta property="og:description" content="Chat with the other devices on your network. One tab per device, typing indicators, images, files, and pasted code blocks." />
+  <meta property="og:url" content="https://marinbrusic.from.hr/textshare/" />
+  <meta property="og:site_name" content="marinbrusic.from.hr" />
+  <meta name="twitter:card" content="summary" />
+  <link rel="stylesheet" href="./style.css" />
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="header-title">
+      <h1>TextShare</h1>
+      <span id="connectionStatus" class="connection" role="status">Connecting…</span>
+    </div>
+    <nav aria-label="Other pages">
+      <a href="/">Home</a>
+      <a href="/localshare/">LocalShare</a>
+      <a href="/htmlstudio/">HTML Studio</a>
+      <a href="/vidix-emulator/">VIDI X Emulator</a>
+    </nav>
+  </header>
+
+  <main class="chat-layout">
+    <noscript>TextShare needs JavaScript to connect to other devices.</noscript>
+
+    <aside class="chat-sidebar">
+      <section class="panel" aria-labelledby="device-heading">
+        <div class="section-heading">
+          <h2 id="device-heading">Your device</h2>
+          <span id="roomStatus" class="muted">Finding your network…</span>
+        </div>
+        <div class="field">
+          <label for="deviceName">Device name</label>
+          <div class="field-row">
+            <input id="deviceName" type="text" maxlength="40" autocomplete="off" />
+            <button id="saveName" type="button">Save name</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="roomCode">Room code <span class="muted">(optional)</span></label>
+          <div class="field-row">
+            <input id="roomCode" type="text" maxlength="24" placeholder="Automatic" autocomplete="off" />
+            <button id="joinRoom" type="button">Join room</button>
+          </div>
+        </div>
+        <p class="hint">Devices on the same connection appear automatically. If they don't, enter the same room code on both devices. Clear the code to return to automatic discovery.</p>
+      </section>
+
+      <section class="panel" aria-labelledby="devices-heading">
+        <div class="section-heading">
+          <h2 id="devices-heading">Devices <span id="peerCount">(0)</span></h2>
+        </div>
+        <p class="hint">Open TextShare or LocalShare on the other device and keep it open.</p>
+        <div id="devicesList" class="devices-list">
+          <p class="empty">Waiting for other devices…</p>
+        </div>
+      </section>
+    </aside>
+
+    <section class="chat-main" aria-labelledby="chat-heading">
+      <div class="chat-toolbar">
+        <h2 id="chat-heading">Chat</h2>
+        <button id="clearChat" type="button">Clear chat</button>
+      </div>
+      <div class="chat-tabs" id="chatTabs" role="tablist" aria-label="Chat with"></div>
+
+      <div id="chatLog" class="chat-log" role="log" aria-live="polite" aria-relevant="additions">
+        <p class="empty chat-empty">No messages yet. Say hello.</p>
+      </div>
+
+      <div id="typingLine" class="typing-line" role="status" aria-live="polite"></div>
+
+      <form id="composer" class="composer" autocomplete="off">
+        <div id="pendingBlocks" class="pending-blocks" aria-live="polite"></div>
+        <label class="sr-only" for="textInput">Message</label>
+        <textarea id="textInput" rows="1" placeholder="Write a message…" spellcheck="true"></textarea>
+        <div class="composer-actions">
+          <label class="sr-only" for="fileInput">Attach files</label>
+          <input id="fileInput" type="file" multiple />
+          <button id="pasteText" type="button">Paste</button>
+          <button id="sendText" class="primary" type="button" disabled>Send</button>
+        </div>
+        <p class="hint">Large pastes become their own scrollable block. Files of any type can be attached; nothing is stored on the server.</p>
+        <p id="notice" class="notice" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+  </main>
+</body>
+</html>
