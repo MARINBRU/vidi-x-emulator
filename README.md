@@ -237,7 +237,7 @@ bash setup-termux.sh
 
 The script installs the packages, builds the site, publishes it, and starts the services. It takes a few minutes, because the site is built on the phone.
 
-Everything it needs is an official Termux package, so nothing is compiled by hand and no root is needed: `nginx`, `cloudflared`, `nodejs-lts`, `npm`, `termux-services` and `termux-tools`.
+Everything it needs is an official Termux package, so nothing is compiled by hand and no root is needed: `nginx`, `cloudflared`, `nodejs-lts`, `npm`, `termux-services`, `termux-tools` and `cronie`.
 
 #### 4. Two settings that only you can make
 
@@ -248,18 +248,21 @@ Everything it needs is an official Termux package, so nothing is compiled by han
 
 ```bash
 curl -s http://localhost:8080/ | head -5
-sv status vidix-nginx vidix-localshare
+sv status vidix-nginx vidix-localshare crond
 cat $PREFIX/var/log/sv/vidix-nginx/current
+crontab -l
 ```
+
+The `crontab -l` should show the watchdog job, and `crond` should be up. If `crond` is not running, the watchdog service still does the work, so the site is looked after either way.
 
 #### What is different on Android, and why
 
 - **No root and no systemd.** Everything lives inside the Termux prefix, which the Termux user owns. The services are runit services instead of systemd units, and `scripts/platform.sh` is the one place that knows which kind of machine it is on. The deploy script and the watchdog work the same way on both.
 - **nginx listens on port 8080.** Android does not let an ordinary app bind a port below 1024, so port 80 is not available without root. The Cloudflare Tunnel points at `http://localhost:8080` instead.
 - **The nginx configuration is written by the setup script.** The one the package installs has a server block of its own that would answer on the same port, and a package upgrade would put it back. The script writes its own file instead and turns the package service off.
-- **The watchdog is a service of its own.** Android has no systemd timers, so the same watchdog script runs in a loop inside a runit service, with the supervisor watching over it.
+- **The watchdog runs from cron and from a service.** Android has no systemd timers, so the `cronie` package provides the cron daemon as a runit service, and a crontab runs the watchdog every five minutes. The same script also runs in a loop inside a runit service, so the watchdog still works if the crontab is ever lost. The script takes a lock, so the two never work at the same time.
 - **Termux:Boot brings it back.** The script in `~/.termux/boot/00-vidix` takes a wake lock and starts the runit supervisor, which then starts every enabled service when the phone restarts.
-- **The service names carry a prefix.** They are `vidix-nginx`, `vidix-localshare`, `vidix-deploy-hook` and `vidix-watchdog`, so they cannot collide with the names the Termux packages bring. `sv-enable` and `sv-disable` are the commands to use, not `sv enable` and `sv disable`.
+- **The service names carry a prefix.** They are `vidix-nginx`, `vidix-localshare`, `vidix-deploy-hook` and `vidix-watchdog`, so they cannot collide with the names the Termux packages bring. `sv-enable` and `sv-disable` are the commands to use, not `sv enable` and `sv disable`. The cron daemon is the one that keeps the name of its package, `crond`, because the package brings the service itself.
 
 #### Updating it later
 

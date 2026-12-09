@@ -20,6 +20,72 @@ LOG_FILE="${VIDIX_WATCHDOG_LOG:-$VIDIX_LOG_DIR/vidix-watchdog.log}"
 RELAY_URL="${VIDIX_WATCHDOG_RELAY_URL:-http://127.0.0.1:3080/health}"
 SITE_URL="${VIDIX_WATCHDOG_SITE_URL:-http://127.0.0.1:$VIDIX_HTTP_PORT/}"
 
+# Only one copy of the watchdog runs at a time.
+#
+# The phone starts the watchdog in two ways: the cron job and the service
+# that loops and waits. They can fire in the same second, and two copies
+# restarting the same service at once is not good. A directory is used as
+# the lock, because creating a directory is the one thing that cannot
+# happen twice at the same time.
+#
+# The lock sits in the temporary directory of the platform, because that is
+# the one place that is always writable: the Termux prefix on Android, and
+# /tmp on a Raspberry Pi.
+#
+# A lock left behind by a copy that was killed is cleared once it is old
+# enough, so the watchdog never stays silent for good.
+if [[ -z "${VIDIX_WATCHDOG_LOCK:-}" ]]; then
+  if [[ "$VIDIX_PLATFORM" == "termux" ]]; then
+    VIDIX_WATCHDOG_LOCK="$PREFIX/tmp/vidix-watchdog.lock"
+  else
+    VIDIX_WATCHDOG_LOCK="${TMPDIR:-/tmp}/vidix-watchdog.lock"
+  fi
+fi
+LOCK_DIR="$VIDIX_WATCHDOG_LOCK"
+LOCK_STALE_SECONDS="${VIDIX_WATCHDOG_LOCK_STALE_SECONDS:-3600}"
+
+# take_lock gives back 0 when the lock was taken, 1 when another copy is
+# running, and 2 when no lock could be made at all.
+take_lock() {
+  local mtime age
+  if mkdir "$LOCK_DIR" 2>/dev/null; then
+    return 0
+  fi
+  if [[ ! -d "$LOCK_DIR" ]]; then
+    # The directory could not be made, so nobody else is holding a lock
+    # either. The checks go on without one, because a watchdog that never
+    # runs is worse than two that run at the same time.
+    return 2
+  fi
+  # Another copy is running, or a dead one left the lock behind.
+  mtime="$(stat -c %Y "$LOCK_DIR" 2>/dev/null || true)"
+  if [[ -z "$mtime" ]]; then
+    # The age is unknown, so the lock is left alone.
+    return 1
+  fi
+  age=$(( $(date +%s) - mtime ))
+  if [[ "$age" -gt "$LOCK_STALE_SECONDS" ]]; then
+    rmdir "$LOCK_DIR" 2>/dev/null || true
+    mkdir "$LOCK_DIR" 2>/dev/null && return 0
+    return 2
+  fi
+  return 1
+}
+
+take_lock
+case "$?" in
+  0)
+    trap 'rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT
+    ;;
+  1)
+    echo "Another watchdog run is already going. Nothing to do."
+    exit 0
+    ;;
+  2)
+    echo "The lock could not be made, so the checks go on without it."
+    ;;
+esac
+
 log() {
   local line
   line="[$(date --iso-8601=seconds)] $*"
