@@ -13,47 +13,116 @@
   <meta property="og:url" content="https://marinbrusic.from.hr/" />
   <meta property="og:site_name" content="marinbrusic.from.hr" />
   <meta name="twitter:card" content="summary" />
+  <meta name="theme-color" content="#0f0f11" />
   <style>
-    body { background: #141416; color: #e4e4e7; font-family: monospace; padding: 40px; line-height: 1.6; }
-    h1 { font-size: 26px; margin: 0 0 6px; }
-    .tagline { color: #a1a1aa; margin: 0 0 28px; }
-    .links { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 14px; }
-    a { color: #e4e4e7; border: 1px solid #52525b; padding: 10px 16px; text-decoration: none; display: inline-block; background: #1c1c1f; }
-    a:hover { background: #27272a; }
-    .projects { list-style: none; padding: 0; margin: 22px 0 0; max-width: 760px; }
-    .projects li { border-left: 2px solid #3f3f46; padding: 0 0 0 14px; margin-bottom: 18px; }
-    .projects h2 { font-size: 15px; margin: 0 0 4px; }
-    .projects p { margin: 0; color: #a1a1aa; font-size: 13px; }
-    footer { margin-top: 34px; color: #71717a; font-size: 12px; }
+    :root {
+      --bg: #0f0f11;
+      --card: #17171a;
+      --card-top: #1c1c20;
+      --line: #26262b;
+      --line-hi: #3f3f46;
+      --text: #f4f4f5;
+      --accent: #22d3ee;
+    }
+
+    * { box-sizing: border-box; }
+
+    html { -webkit-text-size-adjust: 100%; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      min-height: 100dvh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 48px 20px;
+      background:
+        radial-gradient(1100px 520px at 50% -12%, rgba(34, 211, 238, 0.09), transparent 62%),
+        var(--bg);
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+        "Helvetica Neue", Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    main {
+      width: 100%;
+      max-width: 880px;
+    }
+
+    h1 {
+      margin: 0 0 40px;
+      text-align: center;
+      font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+        "Liberation Mono", monospace;
+      font-size: clamp(1.5rem, 6.5vw, 2.6rem);
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      background: linear-gradient(180deg, #ffffff 25%, #b9b9c2 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      overflow-wrap: anywhere;
+    }
+
+    nav {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 14px;
+    }
+
+    nav a {
+      display: block;
+      padding: 22px 20px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: linear-gradient(180deg, var(--card-top), var(--card));
+      color: var(--text);
+      text-decoration: none;
+      font-size: 0.95rem;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+      transition: transform 0.18s ease, border-color 0.18s ease,
+        box-shadow 0.18s ease, background 0.18s ease;
+    }
+
+    nav a:hover {
+      transform: translateY(-2px);
+      border-color: rgba(34, 211, 238, 0.45);
+      background: linear-gradient(180deg, #202027, #17171b);
+      box-shadow: 0 14px 32px -16px rgba(34, 211, 238, 0.45);
+    }
+
+    nav a:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+      border-color: var(--accent);
+    }
+
+    @media (max-width: 480px) {
+      body { padding: 32px 16px; }
+      h1 { margin-bottom: 28px; }
+      nav a { padding: 18px 18px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      nav a { transition: none; }
+      nav a:hover { transform: none; }
+    }
   </style>
 </head>
 <body>
-  <h1>marinbrusic.from.hr</h1>
-  <p class="tagline">Hardware emulation, local network sharing, and a live HTML editor.</p>
-  <div class="links">
-    <a href="/vidix-emulator/">VIDI X Emulator &rarr;</a>
-    <a href="/localshare/">LocalShare (LAN File Transfer) &rarr;</a>
-    <a href="/textshare/">TextShare (LAN Text Sharing) &rarr;</a>
-    <a href="/htmlstudio/">HTML Studio (Live HTML Editor) &rarr;</a>
-  </div>
-  <ul class="projects">
-    <li>
-      <h2><a href="/vidix-emulator/">VIDI X Studio</a></h2>
-      <p>Simulate VIDI X boards and their peripherals, write Arduino C++ and CircuitPython sketches, build visual block programs, and run them on a virtual board without the hardware.</p>
-    </li>
-    <li>
-      <h2><a href="/localshare/">LocalShare</a></h2>
-      <p>Send files and text straight to other devices on the same local network. Devices find each other by their public IP, or through a shared room code. Files never touch the disk on the server.</p>
-    </li>
-    <li>
-      <h2><a href="/textshare/">TextShare</a></h2>
-      <p>A small chat room for the devices in a room. One tab per device, typing indicators, images and files of any type, and large pasted code that becomes its own scrollable block.</p>
-    </li>
-    <li>
-      <h2><a href="/htmlstudio/">HTML Studio</a></h2>
-      <p>Write HTML with the rendered page beside it. Several tabs at once, automatic saving in the browser, tag and bracket completion, and a sandboxed preview.</p>
-    </li>
-  </ul>
-  <footer>All tools run on your own network or in your browser.</footer>
+  <main>
+    <h1>marinbrusic.from.hr</h1>
+    <nav>
+      <a href="/vidix-emulator/">VIDI X Emulator</a>
+      <a href="/localshare/">LocalShare</a>
+      <a href="/textshare/">TextShare</a>
+      <a href="/htmlstudio/">HTML Studio</a>
+    </nav>
+  </main>
 </body>
 </html>
