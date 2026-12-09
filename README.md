@@ -250,7 +250,7 @@ Everything it needs is an official Termux package, so nothing is compiled by han
 
 ```bash
 curl -s http://localhost:8080/ | head -5
-sv status vidix-nginx vidix-localshare crond
+sv status vidix-nginx vidix-localshare vidix-cloudflared crond
 cat $PREFIX/var/log/sv/vidix-nginx/current
 crontab -l
 ```
@@ -264,7 +264,8 @@ The `crontab -l` should show the watchdog job, and `crond` should be up. If `cro
 - **The nginx configuration is written by the setup script.** The one the package installs has a server block of its own that would answer on the same port, and a package upgrade would put it back. The script writes its own file instead and turns the package service off.
 - **The watchdog runs from cron and from a service.** Android has no systemd timers, so the `cronie` package provides the cron daemon as a runit service, and a crontab runs the watchdog every five minutes. The same script also runs in a loop inside a runit service, so the watchdog still works if the crontab is ever lost. The script takes a lock, so the two never work at the same time.
 - **Termux:Boot brings it back.** The script in `~/.termux/boot/00-vidix` takes a wake lock and starts the runit supervisor, which then starts every enabled service when the phone restarts.
-- **The service names carry a prefix.** They are `vidix-nginx`, `vidix-localshare`, `vidix-deploy-hook` and `vidix-watchdog`, so they cannot collide with the names the Termux packages bring. `sv-enable` and `sv-disable` are the commands to use, not `sv enable` and `sv disable`. The cron daemon is the one that keeps the name of its package, `crond`, because the package brings the service itself.
+- **The service names carry a prefix.** They are `vidix-nginx`, `vidix-localshare`, `vidix-deploy-hook`, `vidix-watchdog` and `vidix-cloudflared`, so they cannot collide with the names the Termux packages bring. `sv-enable` and `sv-disable` are the commands to use, not `sv enable` and `sv disable`. The cron daemon is the one that keeps the name of its package, `crond`, because the package brings the service itself.
+- **The tunnel service is written by the setup script.** The `cloudflared` package does not always bring a service of its own — version 2026.6.1 installs the program and nothing else — so the setup writes one, the same way it writes its own nginx configuration. The update check is turned off in it, because otherwise the program replaces its own file with a Linux build that cannot run on Android.
 
 #### Updating it later
 

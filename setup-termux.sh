@@ -49,6 +49,10 @@ LOG_DIR="$PREFIX/var/log"
 SERVICE_DIR="$PREFIX/var/service"
 NGINX_DIR="$PREFIX/etc/nginx"
 
+# Where the Cloudflare Tunnel token is kept. The tunnel service needs the
+# path, so it is worked out here and not in the step that reads the token.
+TOKEN_FILE="${VIDIX_CLOUDFLARE_TOKEN_FILE:-$HOME/.cloudflared/token}"
+
 # The runit supervisor needs these two. The profile script sets them for
 # every new shell, but this script also runs from places where that has not
 # happened yet.
@@ -346,10 +350,31 @@ else
   echo "The watchdog service still does, so the site is looked after either way." >&2
 fi
 
+# The Cloudflare Tunnel runs as a service of its own.
+#
+# The service is written here instead of being taken from the package,
+# because the package does not always bring one. The cloudflared package
+# of version 2026.6.1 installs the program and nothing else, so there was
+# no service to start and no tunnel. Later versions of the package bring
+# one, but the command in it is not written down anywhere the setup can
+# check, and this way the tunnel is the same on every version.
+#
+# The update check is turned off. The program looks for a new version of
+# itself and replaces the file it is running from, and the file it would
+# put there is a Linux program for a normal Linux system, which cannot run
+# on Android. Without this the tunnel would stop working after the first
+# update check.
+mkdir -p "$SERVICE_DIR/vidix-cloudflared"
+cat > "$SERVICE_DIR/vidix-cloudflared/run" << EOF
+#!$PREFIX/bin/sh
+exec $PREFIX/bin/cloudflared --no-autoupdate tunnel run --token-file $TOKEN_FILE
+EOF
+chmod 700 "$SERVICE_DIR/vidix-cloudflared/run"
+
 # Every service writes its output through svlogger, which is what the other
 # Termux packages use. It keeps the files in $LOGDIR/sv/<service>, and the
 # sizes stay bounded.
-for service in vidix-localshare vidix-nginx vidix-deploy-hook vidix-watchdog; do
+for service in vidix-localshare vidix-nginx vidix-deploy-hook vidix-watchdog vidix-cloudflared; do
   [[ -d "$SERVICE_DIR/$service" ]] || continue
   mkdir -p "$SERVICE_DIR/$service/log"
   cat > "$SERVICE_DIR/$service/log/run" << EOF
@@ -367,7 +392,6 @@ done
 # The tunnel is what puts the site on the internet. It is the only part that
 # needs the Cloudflare account, so it stays off until the token is given.
 echo "[6/7] Configuring the Cloudflare Tunnel..."
-TOKEN_FILE="${VIDIX_CLOUDFLARE_TOKEN_FILE:-$HOME/.cloudflared/token}"
 if [[ -n "${VIDIX_CLOUDFLARE_TOKEN:-}" ]]; then
   mkdir -p "$HOME/.cloudflared"
   printf '%s' "$VIDIX_CLOUDFLARE_TOKEN" > "$TOKEN_FILE"
@@ -381,20 +405,19 @@ if [[ -f "$TOKEN_FILE" ]]; then
   # the dashboard writes it.
   if [[ ! -s "$TOKEN_FILE" ]]; then
     echo "The file $TOKEN_FILE is empty, so the tunnel stays off."
-    echo "Put the token from the dashboard in it, then run: sv-enable cloudflared"
+    echo "Put the token from the dashboard in it, then run: sv-enable vidix-cloudflared"
   elif [[ "$(head -c 2 "$TOKEN_FILE")" != "ey" ]]; then
     echo "The file $TOKEN_FILE does not hold a Cloudflare token." >&2
     echo "A token from the dashboard is a long string that starts with \"ey\"." >&2
-    echo "Check that the whole token was pasted in, then run: sv-enable cloudflared" >&2
-  elif [[ ! -d "$SERVICE_DIR/cloudflared" ]]; then
-    # The service of the cloudflared package is not there, so there is
-    # nothing to start. This happens when the package was not installed.
-    echo "The cloudflared package is not installed, so the tunnel stays off." >&2
+    echo "Check that the whole token was pasted in, then run: sv-enable vidix-cloudflared" >&2
+  elif ! command -v cloudflared >/dev/null 2>&1; then
+    # The program itself is not there, so there is nothing to run.
+    echo "The cloudflared program is not installed, so the tunnel stays off." >&2
     echo "Install it with: pkg install cloudflared" >&2
-    echo "Then run: sv-enable cloudflared" >&2
+    echo "Then run: sv-enable vidix-cloudflared" >&2
   else
-    # The cloudflared package in Termux already ships a service that reads
-    # the token from this file, so it only has to be started.
+    # The service of the tunnel was written with the other services, because
+    # the package does not always bring one.
     #
     # sv-enable is the Termux command. It removes the "down" file, which is
     # what tells the supervisor not to start a service, and then starts it.
@@ -402,13 +425,13 @@ if [[ -f "$TOKEN_FILE" ]]; then
     #
     # What it says is read back, so a tunnel that did not start is not
     # reported as one that did.
-    if TUNNEL_OUTPUT="$(sv-enable cloudflared 2>&1)"; then
+    if TUNNEL_OUTPUT="$(sv-enable vidix-cloudflared 2>&1)"; then
       echo "The tunnel is running against $TOKEN_FILE."
       echo "Point the tunnel at http://localhost:$HTTP_PORT."
     else
       echo "The tunnel did not start, so it stays off." >&2
       [[ -n "$TUNNEL_OUTPUT" ]] && echo "$TUNNEL_OUTPUT" | sed 's/^/    /' >&2
-      echo "Read the log with: cat $LOG_DIR/sv/cloudflared/current" >&2
+      echo "Read the log with: cat $LOG_DIR/sv/vidix-cloudflared/current" >&2
     fi
   fi
 else
@@ -423,7 +446,13 @@ echo "[7/7] Starting the services..."
 # as the one set up above, so it is turned off.
 sv-disable nginx 2>/dev/null || true
 
-for service in vidix-nginx vidix-localshare vidix-deploy-hook vidix-watchdog; do
+# The tunnel service of the cloudflared package is turned off for the same
+# reason. Newer versions of the package bring one, and two connectors for
+# the same tunnel would fight over the connections. The service written by
+# this script does the job on every version.
+sv-disable cloudflared 2>/dev/null || true
+
+for service in vidix-nginx vidix-localshare vidix-deploy-hook vidix-watchdog vidix-cloudflared; do
   [[ -d "$SERVICE_DIR/$service" ]] || continue
   sv-enable "$service" 2>/dev/null || true
 done
@@ -484,7 +513,7 @@ echo "============================================================"
 echo " To publish a later change:"
 echo "   bash scripts/deploy.sh"
 echo " To watch the services:"
-echo "   sv status vidix-nginx vidix-localshare crond"
+echo "   sv status vidix-nginx vidix-localshare vidix-cloudflared crond"
 echo " To read the log of a service:"
 echo "   cat $LOG_DIR/sv/vidix-nginx/current"
 echo " To see the cron jobs of the phone:"
@@ -494,6 +523,6 @@ echo " Two things still need your hands:"
 echo "   1. Turn off the battery optimisation for Termux in the Android"
 echo "      settings, or Android will stop the services when the phone is"
 echo "      idle."
-echo "   2. Put the Cloudflare Tunnel token in $TOKEN_FILE"
-echo "      and point the tunnel at http://localhost:$HTTP_PORT."
+echo "   2. Point the tunnel at http://localhost:$HTTP_PORT in the"
+echo "      Cloudflare dashboard, under the tunnel's Public Hostnames."
 echo "============================================================"

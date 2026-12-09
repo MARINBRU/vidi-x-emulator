@@ -349,11 +349,16 @@ describe('the tunnel step of the setup', () => {
   // of the things that can go wrong is checked with the real text.
   function tunnelStep() {
     const source = fs.readFileSync(setupTermux, 'utf8');
-    const start = source.indexOf('TOKEN_FILE="${VIDIX_CLOUDFLARE_TOKEN_FILE');
+    const start = source.indexOf('if [[ -n "${VIDIX_CLOUDFLARE_TOKEN:-}" ]]');
     const end = source.indexOf('# 7. Start everything and make it survive a reboot.');
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);
-    return source.slice(start, end);
+    // The step uses the path of the token, which the script works out at
+    // the top, so it is worked out here as well.
+    return (
+      'TOKEN_FILE="${VIDIX_CLOUDFLARE_TOKEN_FILE:-$HOME/.cloudflared/token}"\n' +
+      source.slice(start, end)
+    );
   }
 
   // A stand-in for the Termux command that starts a service. It does
@@ -369,18 +374,23 @@ describe('the tunnel step of the setup', () => {
     return dir;
   }
 
-  function runTunnelStep({ token, service = true, fails = false } = {}) {
+  // A stand-in for the cloudflared program, so that the step can tell it
+  // is there.
+  function fakeCloudflared() {
+    const dir = tempDir();
+    fs.writeFileSync(path.join(dir, 'cloudflared'), '#!/usr/bin/env bash\nexit 0\n', {
+      mode: 0o755,
+    });
+    return dir;
+  }
+
+  function runTunnelStep({ token, program = true, fails = false } = {}) {
     const home = tempDir();
     const prefix = path.join(home, 'prefix');
     const serviceDir = path.join(prefix, 'var', 'service');
     const logDir = path.join(prefix, 'var', 'log');
     fs.mkdirSync(logDir, { recursive: true });
-
-    if (service) {
-      fs.mkdirSync(path.join(serviceDir, 'cloudflared'), { recursive: true });
-    } else {
-      fs.mkdirSync(serviceDir, { recursive: true });
-    }
+    fs.mkdirSync(serviceDir, { recursive: true });
 
     if (token !== undefined) {
       fs.mkdirSync(path.join(home, '.cloudflared'), { recursive: true });
@@ -388,6 +398,7 @@ describe('the tunnel step of the setup', () => {
     }
 
     const bin = fakeSvEnable(fails);
+    const pathDirs = program ? `${fakeCloudflared()}:${bin}` : bin;
     const script = path.join(home, 'step.sh');
     fs.writeFileSync(script, tunnelStep());
 
@@ -403,7 +414,7 @@ describe('the tunnel step of the setup', () => {
         LOG_DIR: logDir,
         SERVICE_DIR: serviceDir,
         HTTP_PORT: '8080',
-        PATH: `${bin}:${process.env.PATH}`,
+        PATH: `${pathDirs}:${process.env.PATH}`,
       },
     });
     return result;
@@ -441,11 +452,39 @@ describe('the tunnel step of the setup', () => {
     expect(result.stdout).not.toContain('The tunnel is running');
   });
 
-  it('says when the cloudflared package is not installed', () => {
-    const result = runTunnelStep({ token: 'eyJhIjoiabc', service: false });
-    expect(result.stderr).toContain('The cloudflared package is not installed');
+  it('says when the cloudflared program is not installed', () => {
+    const result = runTunnelStep({ token: 'eyJhIjoiabc', program: false });
+    expect(result.stderr).toContain('The cloudflared program is not installed');
     expect(result.stderr).toContain('pkg install cloudflared');
     expect(result.stdout).not.toContain('The tunnel is running');
+  });
+});
+
+describe('the tunnel service', () => {
+  it('is written by the setup and not taken from the package', () => {
+    const source = fs.readFileSync(setupTermux, 'utf8');
+    // The cloudflared package of version 2026.6.1 installs the program and
+    // nothing else, so there was no service to start and no tunnel. The
+    // service is written here so that it is there on every version.
+    expect(source).toContain('vidix-cloudflared');
+    expect(source).toContain('exec $PREFIX/bin/cloudflared');
+    expect(source).toContain('--token-file $TOKEN_FILE');
+    // The service of the package is turned off, so that two connectors do
+    // not fight over the same tunnel.
+    expect(source).toContain('sv-disable cloudflared');
+  });
+
+  it('turns the update check off', () => {
+    const source = fs.readFileSync(setupTermux, 'utf8');
+    // The program replaces its own file with a Linux build when it finds a
+    // new version, and that build cannot run on Android. The flag is the
+    // one Cloudflare's own Linux service uses.
+    expect(source).toContain('cloudflared --no-autoupdate tunnel run');
+  });
+
+  it('writes its output through the logger like the other services', () => {
+    const source = fs.readFileSync(setupTermux, 'utf8');
+    expect(source).toMatch(/for service in .*vidix-cloudflared/);
   });
 });
 
