@@ -118,11 +118,13 @@ describe('SEO tooling', () => {
   });
 
   it('serves the sitemap and the key file with the right content types', () => {
-    const setup = fs.readFileSync(path.join(repoRoot, 'setup.sh'), 'utf8');
-    expect(setup).toContain('location = /sitemap.xml');
-    expect(setup).toContain('default_type application/xml;');
-    expect(setup).toContain('location = /robots.txt');
-    expect(setup).toContain('default_type text/plain;');
+    // The nginx configuration is shared between the Raspberry Pi and the
+    // phone, so it lives in its own file.
+    const nginx = fs.readFileSync(path.join(repoRoot, 'scripts', 'nginx', 'server.conf'), 'utf8');
+    expect(nginx).toContain('location = /sitemap.xml');
+    expect(nginx).toContain('default_type application/xml;');
+    expect(nginx).toContain('location = /robots.txt');
+    expect(nginx).toContain('default_type text/plain;');
   });
 
   it('writes the files the site root needs when it runs', () => {

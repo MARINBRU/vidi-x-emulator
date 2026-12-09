@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# Shared helpers that tell a normal Linux server apart from Termux on
+# Android.
+#
+# The site has to run on two very different machines:
+#
+#   * a Raspberry Pi with Raspberry Pi OS, where systemd owns the services and
+#     root is reached with sudo;
+#   * an Android phone with Termux, where runit owns the services, there is no
+#     systemd, and the Termux user already owns every file it needs.
+#
+# Both machines get the same nginx configuration, the same relay, and the same
+# deploy script. This file is the only place that knows which one it is on.
+#
+# Usage:  source "$(dirname "$0")/platform.sh"
+
+# Termux always defines PREFIX, and its prefix lives inside the app's own
+# private directory. Nothing else looks like that, so the check is safe.
+if [[ -n "${PREFIX:-}" && -d "${PREFIX:-}" && "${PREFIX:-}" == */com.termux/files/usr* ]]; then
+  VIDIX_PLATFORM="termux"
+else
+  VIDIX_PLATFORM="linux"
+fi
+
+# The web root, the log directory, and the place where the relay lives follow
+# the platform. They can still be overridden from the outside, which is what
+# the tests do.
+if [[ "$VIDIX_PLATFORM" == "termux" ]]; then
+  : "${VIDIX_WEB_ROOT:=$PREFIX/var/www/html}"
+  : "${VIDIX_LOG_DIR:=$PREFIX/var/log}"
+  : "${VIDIX_APP_DIR:=$PREFIX/var/lib/vidix}"
+else
+  : "${VIDIX_WEB_ROOT:=/var/www/html}"
+  : "${VIDIX_LOG_DIR:=/var/log}"
+  : "${VIDIX_APP_DIR:=/opt/localshare}"
+fi
+export VIDIX_PLATFORM VIDIX_WEB_ROOT VIDIX_LOG_DIR VIDIX_APP_DIR
+
+# The port the web server listens on.
+#
+# On Linux nginx owns port 80, because it runs as root.
+# On Android an app cannot bind a port below 1024 without root, so nginx
+# listens on 8080 there. The Cloudflare Tunnel points at whichever port this
+# machine uses.
+if [[ "$VIDIX_PLATFORM" == "termux" ]]; then
+  : "${VIDIX_HTTP_PORT:=8080}"
+else
+  : "${VIDIX_HTTP_PORT:=80}"
+fi
+export VIDIX_HTTP_PORT
+
+# as_root runs a command with the rights it needs.
+#
+# On Linux the web root and the system directories belong to root, so sudo is
+# used. On Termux everything lives inside the app's own directory, which the
+# Termux user owns, so there is nothing to elevate and sudo is not even
+# installed.
+as_root() {
+  if [[ "$VIDIX_PLATFORM" == "termux" ]]; then
+    "$@"
+  else
+    sudo "$@"
+  fi
+}
+
+# vidix_service_name gives the name a service really has on this platform.
+#
+# The relay is called localshare.service on Linux and vidix-localshare in
+# Termux. The callers use the short name, and the mapping happens here.
+vidix_service_name() {
+  local name="$1"
+  if [[ "$VIDIX_PLATFORM" == "termux" ]]; then
+    case "$name" in
+      localshare) echo "vidix-localshare" ;;
+      deploy-hook) echo "vidix-deploy-hook" ;;
+      *) echo "$name" ;;
+    esac
+  else
+    echo "$name"
+  fi
+}
+
+# vidix_restart_service restarts a service by its name.
+#
+# The Linux units are called localshare.service, while the runit services in
+# Termux are called vidix-localshare. The name is mapped here so the callers
+# do not have to care.
+vidix_restart_service() {
+  local name
+  name="$(vidix_service_name "$1")"
+  if [[ "$VIDIX_PLATFORM" == "termux" ]]; then
+    sv restart "$name"
+  else
+    as_root systemctl restart "${name}.service"
+  fi
+}
+
+# vidix_reload_web reloads nginx with its new configuration.
+#
+# On Linux nginx is a systemd unit. On Termux it is a runit service, and
+# nginx reloads itself when it gets the hang up signal, which is what runit
+# sends for a reload.
+#
+# A web server that is not running is not reloaded. There is nothing to
+# reload, and the error message would only be noise.
+vidix_reload_web() {
+  if ! vidix_service_running nginx; then
+    return 0
+  fi
+  if [[ "$VIDIX_PLATFORM" == "termux" ]]; then
+    sv reload nginx 2>/dev/null || sv restart nginx
+  else
+    as_root systemctl reload nginx
+  fi
+}
+
+# vidix_service_running tells whether a service is up. It returns 0 when the
+# service answers, and 1 when it does not.
+vidix_service_running() {
+  local name
+  name="$(vidix_service_name "$1")"
+  if [[ "$VIDIX_PLATFORM" == "termux" ]]; then
+    sv status "$name" >/dev/null 2>&1
+  else
+    systemctl is-active --quiet "${name}.service"
+  fi
+}

@@ -76,8 +76,19 @@ describe('watchdog', () => {
 
   it('never leaves the machine without a check of its own services', () => {
     const source = fs.readFileSync(watchdog, 'utf8');
-    expect(source).toContain('systemctl restart localshare.service');
-    expect(source).toContain('systemctl restart nginx');
+    // The restarts go through the platform helper, so the same script works
+    // on a Raspberry Pi and on a phone with Termux.
+    expect(source).toContain('vidix_restart_service localshare');
+    expect(source).toContain('vidix_reload_web');
+  });
+
+  it('uses the platform helper so it works on a phone as well', () => {
+    const source = fs.readFileSync(watchdog, 'utf8');
+    // The helper sits next to the watchdog, so it is found by name.
+    expect(source).toContain('platform.sh');
+    // The systemd command must not be called directly any more, because
+    // Termux has no systemd.
+    expect(source).not.toMatch(/systemctl\s+(restart|reload)/);
   });
 });
 

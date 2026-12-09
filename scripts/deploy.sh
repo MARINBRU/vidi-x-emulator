@@ -5,18 +5,26 @@
 # separate from setup.sh, which only prepares the machine, so that a later
 # update does not reinstall packages or rewrite the whole system.
 #
+# It runs the same way on a Raspberry Pi and on a phone with Termux. The
+# platform helper decides whether the files are written with sudo, and which
+# command restarts a service.
+#
 # Usage:
 #   bash scripts/deploy.sh                 # build and publish
 #   bash scripts/deploy.sh --skip-build    # publish what is already built
 #
 # Environment:
 #   VIDIX_BRANCH   Branch to deploy. Defaults to main.
-#   VIDIX_WEB_ROOT Where the site is published. Defaults to /var/www/html.
+#   VIDIX_WEB_ROOT Where the site is published. Defaults to /var/www/html,
+#                  or to the Termux prefix on Android.
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$REPO_DIR/scripts/platform.sh"
+
 BRANCH="${VIDIX_BRANCH:-main}"
-WEB_ROOT="${VIDIX_WEB_ROOT:-/var/www/html}"
+WEB_ROOT="${VIDIX_WEB_ROOT}"
+APP_DIR="${VIDIX_APP_DIR}"
 SKIP_BUILD=0
 
 for arg in "$@"; do
@@ -28,6 +36,7 @@ done
 
 cd "$REPO_DIR"
 
+echo "[deploy] Platform: $VIDIX_PLATFORM"
 echo "[deploy] Branch: $BRANCH"
 
 # The website is published from the branch that is asked for. The fetch comes
@@ -47,7 +56,8 @@ fi
 if [[ "$SKIP_BUILD" -eq 0 ]]; then
   echo "[deploy] Installing dependencies..."
   # npm ci installs exactly what the lock file says, so every machine ends up
-  # with the same tree. The lock file is the same on x86 and arm64.
+  # with the same tree. The lock file is the same on x86 and arm64, and npm
+  # picks the matching native build on its own.
   npm ci --legacy-peer-deps --no-audit --no-fund
 
   echo "[deploy] Building the production bundle..."
@@ -61,22 +71,22 @@ node "$REPO_DIR/scripts/seo/build-sitemap.mjs" "$REPO_DIR/dist-seo"
 
 echo "[deploy] Publishing to $WEB_ROOT..."
 
-sudo mkdir -p "$WEB_ROOT/vidix-emulator"
-sudo rm -rf "$WEB_ROOT/vidix-emulator/"
-sudo cp -r "$REPO_DIR/dist/." "$WEB_ROOT/vidix-emulator/"
+as_root mkdir -p "$WEB_ROOT/vidix-emulator"
+as_root rm -rf "$WEB_ROOT/vidix-emulator/"
+as_root cp -r "$REPO_DIR/dist/." "$WEB_ROOT/vidix-emulator/"
 
-sudo mkdir -p "$WEB_ROOT/localshare"
-sudo cp "$REPO_DIR/localshare/index.html" "$WEB_ROOT/localshare/index.html"
+as_root mkdir -p "$WEB_ROOT/localshare"
+as_root cp "$REPO_DIR/localshare/index.html" "$WEB_ROOT/localshare/index.html"
 
-sudo mkdir -p "$WEB_ROOT/textshare"
-sudo cp "$REPO_DIR"/textshare/{index.html,style.css,app.js} "$WEB_ROOT/textshare/"
+as_root mkdir -p "$WEB_ROOT/textshare"
+as_root cp "$REPO_DIR"/textshare/{index.html,style.css,app.js} "$WEB_ROOT/textshare/"
 
-sudo mkdir -p "$WEB_ROOT/htmlstudio"
-sudo cp "$REPO_DIR"/htmlstudio/{index.html,style.css,app.js} "$WEB_ROOT/htmlstudio/"
+as_root mkdir -p "$WEB_ROOT/htmlstudio"
+as_root cp "$REPO_DIR"/htmlstudio/{index.html,style.css,app.js} "$WEB_ROOT/htmlstudio/"
 
-sudo cp "$REPO_DIR/site/home.html" "$WEB_ROOT/index.html"
-sudo cp "$REPO_DIR/dist-seo/sitemap.xml" "$WEB_ROOT/sitemap.xml"
-sudo cp "$REPO_DIR/dist-seo/robots.txt" "$WEB_ROOT/robots.txt"
+as_root cp "$REPO_DIR/site/home.html" "$WEB_ROOT/index.html"
+as_root cp "$REPO_DIR/dist-seo/sitemap.xml" "$WEB_ROOT/sitemap.xml"
+as_root cp "$REPO_DIR/dist-seo/robots.txt" "$WEB_ROOT/robots.txt"
 
 # The IndexNow key proves that this host owns the site, so it has to be
 # reachable at the site root under its own name.
@@ -84,33 +94,44 @@ INDEXNOW_KEY_FILE="$REPO_DIR/scripts/seo/indexnow.key"
 if [[ -f "$INDEXNOW_KEY_FILE" ]]; then
   INDEXNOW_KEY="$(tr -d '[:space:]' < "$INDEXNOW_KEY_FILE")"
   if [[ -f "$REPO_DIR/dist-seo/$INDEXNOW_KEY.txt" ]]; then
-    sudo cp "$REPO_DIR/dist-seo/$INDEXNOW_KEY.txt" "$WEB_ROOT/$INDEXNOW_KEY.txt"
+    as_root cp "$REPO_DIR/dist-seo/$INDEXNOW_KEY.txt" "$WEB_ROOT/$INDEXNOW_KEY.txt"
   fi
 fi
 
 # The Bing verification file belongs to the Bing account, so it is only
 # published when it is present.
 if [[ -f "$REPO_DIR/scripts/seo/BingSiteAuth.xml" ]]; then
-  sudo cp "$REPO_DIR/scripts/seo/BingSiteAuth.xml" "$WEB_ROOT/BingSiteAuth.xml"
+  as_root cp "$REPO_DIR/scripts/seo/BingSiteAuth.xml" "$WEB_ROOT/BingSiteAuth.xml"
 fi
 
-sudo chown -R www-data:www-data "$WEB_ROOT" || \
-  echo "[deploy] Could not change the ownership of the web root. The files are published anyway." >&2
-sudo chmod -R 755 "$WEB_ROOT" || \
+# On Linux the web root belongs to the web server user. On Termux the files
+# belong to the Termux user already, and there is no second user, so the
+# ownership is left alone.
+if [[ "$VIDIX_PLATFORM" != "termux" ]]; then
+  as_root chown -R www-data:www-data "$WEB_ROOT" || \
+    echo "[deploy] Could not change the ownership of the web root. The files are published anyway." >&2
+fi
+as_root chmod -R 755 "$WEB_ROOT" || \
   echo "[deploy] Could not change the permissions of the web root. The files are published anyway." >&2
 
 # The relay runs from its own copy of the server, so it needs the new one
 # before it is restarted.
-if [[ -f /opt/localshare/server.mjs ]]; then
-  sudo cp "$REPO_DIR/localshare/server.mjs" /opt/localshare/server.mjs
-  sudo chown www-data:www-data /opt/localshare/server.mjs
-  sudo chmod 755 /opt/localshare/server.mjs
-  sudo systemctl restart localshare.service || echo "[deploy] Could not restart the relay." >&2
+if [[ -f "$APP_DIR/server.mjs" ]]; then
+  as_root cp "$REPO_DIR/localshare/server.mjs" "$APP_DIR/server.mjs"
+  # On Linux the relay runs as the web server user, so the file has to
+  # belong to that user. On Termux the file already belongs to the only user
+  # there is.
+  if [[ "$VIDIX_PLATFORM" != "termux" ]]; then
+    as_root chown www-data:www-data "$APP_DIR/server.mjs" || true
+  fi
+  as_root chmod 755 "$APP_DIR/server.mjs"
+  vidix_restart_service localshare || echo "[deploy] Could not restart the relay." >&2
 fi
 
-if systemctl is-active --quiet nginx; then
-  sudo systemctl reload nginx || echo "[deploy] Could not reload nginx." >&2
-fi
+# The web server is told about the new files. On Linux it reloads its
+# configuration. On Termux nginx is a runit service, and it is reloaded the
+# same way.
+vidix_reload_web || echo "[deploy] Could not reload the web server." >&2
 
 echo "[deploy] Published $(git rev-parse --short HEAD) from $BRANCH."
 echo "[deploy] Telling the search engines about the change..."

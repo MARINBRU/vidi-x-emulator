@@ -207,6 +207,36 @@ The rest is hardware:
 - **A wired connection.** The tunnel is more stable over a cable.
 - **Enough memory.** A build needs about 700 MB of memory on its own, so a machine with 4 GB can build and serve at the same time.
 
+### Running it on an old Android phone
+
+An old phone can be the host instead of the Pi. It is not a Raspberry Pi, so a few things are different, but the site, the nginx configuration, the relay, and the deploy hook are exactly the same code.
+
+`setup-termux.sh` does the work on a phone with [Termux](https://f-droid.org/packages/com.termux/):
+
+```bash
+pkg install git
+git clone https://github.com/MARINBRU/vidi-x-emulator.git
+cd vidi-x-emulator
+bash setup-termux.sh
+```
+
+Termux and Termux:Boot come from F-Droid or the Termux GitHub releases, and `termux-setup-storage` has to be run once so the script can read the shared storage.
+
+What is different on Android, and why:
+
+- **No root and no systemd.** Everything lives inside the Termux prefix, which the Termux user owns. The services are runit services instead of systemd units, and `scripts/platform.sh` is the one place that knows which kind of machine it is on. The deploy script and the watchdog work the same way on both.
+- **nginx listens on port 8080.** Android does not let an ordinary app bind a port below 1024, so port 80 is not available without root. The Cloudflare Tunnel points at `http://localhost:8080` instead. The tunnel itself is an official Termux package, so it needs no root either.
+- **The packages are the official Termux ones.** `nginx`, `cloudflared`, `nodejs-lts` and `termux-services` all exist as Termux packages, built for Android. Nothing is compiled on the phone, and `npm` picks the Android ARM64 build of the native parts by itself.
+- **The watchdog runs from crond.** There are no systemd timers on Android, so the same watchdog script is started by a cron entry every five minutes.
+- **Termux:Boot brings it back.** The script in `~/.termux/boot/00-vidix` starts every service when the phone restarts, and takes a wake lock so Android does not put the phone to sleep.
+
+Two things still need a hand on the phone, because they are settings Android keeps to itself:
+
+- **Turn off the battery optimisation for Termux.** In the Android settings, under *Apps → Termux → Battery*, choose *Unrestricted*. Without it Android stops the background services when the phone is idle, and the site goes down.
+- **Put the Cloudflare Tunnel token in place.** The token goes into `~/.cloudflared/token`, and the tunnel has to point at `http://localhost:8080`.
+
+A phone has its own risks. The battery is the first one: it sits at a high charge for months, and it wears out. The charge limit in the Samsung battery settings helps, and the phone should be on a charger that cannot do damage. Heat is the second one, so it should be somewhere with air around it. A phone that is already used as a daily driver is a bad host, because a reboot, an update, or a battery swap takes the site down.
+
 ### What the sharing pages need
 
 LocalShare and TextShare group the devices by their public IP, which they read from the `CF-Connecting-IP` and `X-Forwarded-For` headers that the Cloudflare Tunnel sets. Behind the tunnel, every device on the same home network shares one public IP and therefore lands in the same room. Without the tunnel the relay falls back to the address of the connection, which is a different local address for every device, and each device ends up in a room of its own. The same room code can be typed in on every device instead, which works either way.
