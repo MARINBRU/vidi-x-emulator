@@ -72,8 +72,8 @@ describe('SEO tooling', () => {
 
   it('gives every page a canonical link that matches the sitemap', () => {
     for (const page of PAGES) {
-      // The homepage lives in the setup script, the others are real files.
-      const file = page.path === '/' ? 'setup.sh' : page.sources[0];
+      // The homepage has a page of its own, the others are real files.
+      const file = page.path === '/' ? 'site/home.html' : page.sources[0];
       const html = fs.readFileSync(path.join(repoRoot, file), 'utf8');
       const canonical = html.match(/<link rel="canonical" href="([^"]+)"/);
       expect(canonical, file + ' needs a canonical link').toBeTruthy();
@@ -83,7 +83,7 @@ describe('SEO tooling', () => {
 
   it('lets the crawlers in on every page', () => {
     for (const page of PAGES) {
-      const file = page.path === '/' ? 'setup.sh' : page.sources[0];
+      const file = page.path === '/' ? 'site/home.html' : page.sources[0];
       const html = fs.readFileSync(path.join(repoRoot, file), 'utf8');
       expect(html, file + ' needs a robots meta tag').toContain('<meta name="robots" content="index, follow"');
     }

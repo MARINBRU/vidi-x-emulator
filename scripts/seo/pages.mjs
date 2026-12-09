@@ -8,7 +8,7 @@ export const PAGES = [
     title: 'marinbrusic.from.hr — Projects',
     description:
       'Projects by Marin Brusic: a VIDI X hardware and Arduino sketch emulator, LAN file and text sharing tools, and a live HTML editor.',
-    sources: ['setup.sh'],
+    sources: ['site/home.html'],
     priority: '1.0',
   },
   {

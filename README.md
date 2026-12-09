@@ -158,6 +158,59 @@ Bing Webmaster Tools is where the site itself has to be added by hand, because t
 
 `scripts/seo/README.md` has the details, including how to check that the files are being served.
 
+## Running the server
+
+The site runs on a plain Linux server: nginx serves the files, a small Node service handles the WebSocket relay for the sharing pages, and a Cloudflare Tunnel puts it on the internet without opening a port. `setup.sh` prepares all of that.
+
+It runs on a Raspberry Pi as well as on an x86 server. The Pi needs Raspberry Pi OS 64-bit, and the same script does the work:
+
+```bash
+git clone https://github.com/MARINBRU/vidi-x-emulator.git
+cd vidi-x-emulator
+sudo VIDIX_DEPLOY_HOOK_SECRET='a-long-random-string' bash setup.sh
+```
+
+The script picks the Cloudflare package that matches the processor, so the same command works on an arm64 Pi and on an amd64 server.
+
+### Publishing a later change
+
+`setup.sh` prepares the machine. `scripts/deploy.sh` publishes the site, and it can be run as often as needed:
+
+```bash
+bash scripts/deploy.sh
+```
+
+It fetches the branch, installs the dependencies, builds, publishes the files, restarts the relay, reloads nginx, and tells the search engines about the change. A build takes about twelve seconds on an x86 machine and a little longer on a Pi. `VIDIX_BRANCH` selects the branch, and it defaults to `main`.
+
+### Updating it from somewhere else
+
+There are three ways, and they all end at the same place.
+
+**Over the network, by hand.** The deploy hook listens on `127.0.0.1:3090` and checks a shared secret before it does anything. The request has to carry the secret as an `X-Hub-Signature-256` header, or as a `secret` field in the body. It only listens on the loopback interface, so it is not reachable from the internet on its own; the Cloudflare Tunnel or a reverse proxy is what exposes it, and the tunnel should require the secret as well.
+
+**Automatically, when something is pushed.** The workflow in `.github/workflows/deploy.yml` sends that request after every push to `main`. It needs two repository secrets: `DEPLOY_HOOK_URL`, the public address of the hook, and `DEPLOY_HOOK_SECRET`, the same secret the server uses. The workflow never gets access to the server itself, it only asks the server to deploy.
+
+**Without a network at all.** The deploy script can be run over SSH:
+
+```bash
+ssh you@your-server 'cd /opt/vidi-x-site && bash scripts/deploy.sh'
+```
+
+### Staying up
+
+An unattended machine needs something to notice a crash, so `setup.sh` installs a watchdog that checks the relay and the site every five minutes and restarts whatever is not answering. It also limits the size of the system journal and the nginx log, because on a small card an unbounded log is what actually fills the disk.
+
+The rest is hardware:
+
+- **A backup power supply.** A Raspberry Pi does not survive a power cut cleanly, and the filesystem is what gets damaged. A UPS with a supercap is enough for this load.
+- **The system on an SSD, not the card.** The card is only good for booting. An SSD has no moving parts and does not wear out the way a card does.
+- **A wired connection.** The tunnel is more stable over a cable.
+- **Enough memory.** A build needs about 700 MB of memory on its own, so a machine with 4 GB can build and serve at the same time.
+
+### What the sharing pages need
+
+LocalShare and TextShare group the devices by their public IP, which they read from the `CF-Connecting-IP` and `X-Forwarded-For` headers that the Cloudflare Tunnel sets. Behind the tunnel, every device on the same home network shares one public IP and therefore lands in the same room. Without the tunnel the relay falls back to the address of the connection, which is a different local address for every device, and each device ends up in a room of its own. The same room code can be typed in on every device instead, which works either way.
+
 ## Development
 
 ```bash

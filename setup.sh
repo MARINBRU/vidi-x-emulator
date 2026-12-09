@@ -14,6 +14,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/scripts/apt-lock.sh"
 source "$SCRIPT_DIR/scripts/system-clock.sh"
 
+# The branch that gets published. It is a variable so the same script works on
+# a server that follows main and on one that follows a fork.
+DEPLOY_BRANCH="${VIDIX_BRANCH:-main}"
+
 # 1. Install system packages (git, curl, nginx, ufw)
 echo "[1/8] Installing system packages (git, curl, nginx, ufw)..."
 vidix_sync_system_clock
@@ -34,7 +38,14 @@ fi
 # 3. Install Cloudflare Tunnel (cloudflared) if not already installed
 if ! command -v cloudflared >/dev/null 2>&1; then
   echo "[3/8] Installing Cloudflare Tunnel (cloudflared)..."
-  curl -fsSL --output /tmp/cloudflared.deb https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb
+  # The download has to match the processor. A Raspberry Pi is arm64, an x86
+  # server is amd64, and the wrong one fails to run.
+  case "$(uname -m)" in
+    aarch64|arm64) CLOUDFLARED_ARCH="arm64" ;;
+    armv7l) CLOUDFLARED_ARCH="arm" ;;
+    *) CLOUDFLARED_ARCH="amd64" ;;
+  esac
+  curl -fsSL --output /tmp/cloudflared.deb "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$CLOUDFLARED_ARCH.deb"
   apt_get_with_lock_wait install -y /tmp/cloudflared.deb
   rm -f /tmp/cloudflared.deb
 else
@@ -45,9 +56,15 @@ fi
 cd "$SCRIPT_DIR"
 
 echo "[4/8] Fetching latest code and building production bundle..."
-git fetch origin
-git checkout arena/92418b6e-vidi-x-emulator
-git pull origin arena/92418b6e-vidi-x-emulator
+# The fetch comes first, because on a fresh clone the branch is not known yet
+# and checking for it before the fetch would wrongly report it missing.
+git fetch origin "$DEPLOY_BRANCH" 2>/dev/null || git fetch origin || true
+if git rev-parse --verify "origin/$DEPLOY_BRANCH" >/dev/null 2>&1; then
+  git checkout "$DEPLOY_BRANCH"
+  git reset --hard "origin/$DEPLOY_BRANCH"
+else
+  echo "Branch '$DEPLOY_BRANCH' is not on the remote. Keeping the current checkout." >&2
+fi
 
 npm install --legacy-peer-deps
 npm run build
@@ -97,67 +114,9 @@ if [[ -f "$SCRIPT_DIR/scripts/seo/BingSiteAuth.xml" ]]; then
 fi
 
 # Update root homepage /var/www/html/index.html
-sudo tee /var/www/html/index.html > /dev/null << 'EOF'
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>marinbrusic.from.hr — VIDI X Emulator, LAN Sharing Tools and a Live HTML Editor</title>
-  <meta name="description" content="Projects by Marin Brusic: a VIDI X ESP32 hardware and Arduino sketch emulator, LAN file and text sharing tools, and a live HTML editor." />
-  <meta name="robots" content="index, follow" />
-  <link rel="canonical" href="https://marinbrusic.from.hr/" />
-  <meta property="og:type" content="website" />
-  <meta property="og:title" content="marinbrusic.from.hr — Projects" />
-  <meta property="og:description" content="A VIDI X ESP32 emulator, LAN sharing tools for files and text, and a live HTML editor." />
-  <meta property="og:url" content="https://marinbrusic.from.hr/" />
-  <meta property="og:site_name" content="marinbrusic.from.hr" />
-  <meta name="twitter:card" content="summary" />
-  <style>
-    body { background: #141416; color: #e4e4e7; font-family: monospace; padding: 40px; line-height: 1.6; }
-    h1 { font-size: 26px; margin: 0 0 6px; }
-    .tagline { color: #a1a1aa; margin: 0 0 28px; }
-    .links { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 14px; }
-    a { color: #e4e4e7; border: 1px solid #52525b; padding: 10px 16px; text-decoration: none; display: inline-block; background: #1c1c1f; }
-    a:hover { background: #27272a; }
-    .projects { list-style: none; padding: 0; margin: 22px 0 0; max-width: 760px; }
-    .projects li { border-left: 2px solid #3f3f46; padding: 0 0 0 14px; margin-bottom: 18px; }
-    .projects h2 { font-size: 15px; margin: 0 0 4px; }
-    .projects p { margin: 0; color: #a1a1aa; font-size: 13px; }
-    footer { margin-top: 34px; color: #71717a; font-size: 12px; }
-  </style>
-</head>
-<body>
-  <h1>marinbrusic.from.hr</h1>
-  <p class="tagline">Hardware emulation, local network sharing, and a live HTML editor.</p>
-  <div class="links">
-    <a href="/vidix-emulator/">VIDI X Emulator &rarr;</a>
-    <a href="/localshare/">LocalShare (LAN File Transfer) &rarr;</a>
-    <a href="/textshare/">TextShare (LAN Text Sharing) &rarr;</a>
-    <a href="/htmlstudio/">HTML Studio (Live HTML Editor) &rarr;</a>
-  </div>
-  <ul class="projects">
-    <li>
-      <h2><a href="/vidix-emulator/">VIDI X Studio</a></h2>
-      <p>Simulate VIDI X boards and their peripherals, write Arduino C++ and CircuitPython sketches, build visual block programs, and run them on a virtual board without the hardware.</p>
-    </li>
-    <li>
-      <h2><a href="/localshare/">LocalShare</a></h2>
-      <p>Send files and text straight to other devices on the same local network. Devices find each other by their public IP, or through a shared room code. Files never touch the disk on the server.</p>
-    </li>
-    <li>
-      <h2><a href="/textshare/">TextShare</a></h2>
-      <p>A small chat room for the devices in a room. One tab per device, typing indicators, images and files of any type, and large pasted code that becomes its own scrollable block.</p>
-    </li>
-    <li>
-      <h2><a href="/htmlstudio/">HTML Studio</a></h2>
-      <p>Write HTML with the rendered page beside it. Several tabs at once, automatic saving in the browser, tag and bracket completion, and a sandboxed preview.</p>
-    </li>
-  </ul>
-  <footer>All tools run on your own network or in your browser.</footer>
-</body>
-</html>
-EOF
+# The home page lives in the repository, so a later update can replace it
+# without touching this script.
+sudo cp "$SCRIPT_DIR/site/home.html" /var/www/html/index.html
 
 sudo chown -R www-data:www-data /var/www/html
 sudo chmod -R 755 /var/www/html
@@ -326,6 +285,109 @@ sudo systemctl restart nginx
 echo "[7b/8] Submitting the sitemap to the IndexNow participants..."
 node "$SCRIPT_DIR/scripts/seo/submit-indexnow.mjs" || true
 
+# 7c. Set up the remote update hook, so a push can publish the site without
+#      anybody logging in. It is only started when a secret was given, because
+#      a hook without one would accept anything that reaches the port.
+echo "[7c/8] Configuring the remote deploy hook..."
+sudo mkdir -p /etc/vidix
+if [[ -n "${VIDIX_DEPLOY_HOOK_SECRET:-}" ]]; then
+  printf 'DEPLOY_HOOK_SECRET=%s\n' "$VIDIX_DEPLOY_HOOK_SECRET" | sudo tee /etc/vidix/deploy-hook.env > /dev/null
+  sudo chmod 600 /etc/vidix/deploy-hook.env
+  # The unit is written out with the real paths, so the repository can live
+  # anywhere on the machine.
+  sudo tee /etc/systemd/system/vidix-deploy-hook.service > /dev/null << EOF
+[Unit]
+Description=VIDI X site deploy hook
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=$SCRIPT_DIR
+Environment=DEPLOY_HOOK_PORT=3090
+Environment=DEPLOY_HOOK_BRANCH=$DEPLOY_BRANCH
+Environment=DEPLOY_HOOK_REPO=$SCRIPT_DIR
+Environment=DEPLOY_HOOK_LOG=$SCRIPT_DIR/deploy.log
+# The secret is read from a file that only root can read, so it never shows
+# up in the process list.
+EnvironmentFile=-/etc/vidix/deploy-hook.env
+ExecStart=$(command -v node) $SCRIPT_DIR/scripts/deploy-webhook.mjs
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  sudo systemctl daemon-reload
+  sudo systemctl enable --now vidix-deploy-hook.service
+  sudo systemctl restart vidix-deploy-hook.service
+  echo "The deploy hook is running on 127.0.0.1:3090."
+else
+  echo "No VIDIX_DEPLOY_HOOK_SECRET given, so the deploy hook stays off."
+  echo "Set it and run this script again to turn the hook on."
+fi
+
+# 7d. The watchdog checks the services every few minutes and restarts the ones
+#      that stopped answering. An unattended machine needs something to
+#      notice a crash.
+echo "[7d/8] Configuring the watchdog..."
+sudo tee /etc/systemd/system/vidix-watchdog.service > /dev/null << EOF
+[Unit]
+Description=VIDI X site watchdog
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash $SCRIPT_DIR/scripts/watchdog.sh
+EOF
+
+sudo tee /etc/systemd/system/vidix-watchdog.timer > /dev/null << EOF
+[Unit]
+Description=Check the VIDI X site every five minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+
+sudo systemctl daemon-reload
+sudo systemctl enable --now vidix-watchdog.timer
+
+# The journal and the nginx log would otherwise grow until the disk is full.
+# On a small card that is what actually brings the machine down.
+echo "     Limiting the log size..."
+sudo mkdir -p /etc/systemd/journald.conf.d
+sudo tee /etc/systemd/journald.conf.d/vidix-size-limit.conf > /dev/null << EOF
+[Journal]
+SystemMaxUse=200M
+EOF
+sudo systemctl restart systemd-journald || true
+
+# The nginx log has to be rotated, or it fills the disk over the months. The
+# default rule already rotates it, so it is only added when it is missing.
+if [[ -f /etc/logrotate.d/nginx ]] && ! grep -q 'rotate' /etc/logrotate.d/nginx; then
+  sudo tee /etc/logrotate.d/vidix-nginx > /dev/null << EOF
+/var/log/nginx/*.log {
+    daily
+    rotate 7
+    missingok
+    notifempty
+    compress
+    delaycompress
+    sharedscripts
+    postrotate
+        [ -f /var/run/nginx.pid ] && kill -USR1 \`cat /var/run/nginx.pid\` || true
+    endscript
+}
+EOF
+fi
+
 # 8. Ensure UFW firewall remains locked down
 echo "[8/8] Verifying UFW firewall..."
 sudo ufw default deny incoming
@@ -338,4 +400,7 @@ echo "   • https://marinbrusic.from.hr/vidix-emulator"
 echo "   • https://marinbrusic.from.hr/localshare"
 echo "   • https://marinbrusic.from.hr/textshare"
 echo "   • https://marinbrusic.from.hr/htmlstudio"
+echo "============================================================"
+echo " To publish a later change:"
+echo "   bash scripts/deploy.sh"
 echo "============================================================"
