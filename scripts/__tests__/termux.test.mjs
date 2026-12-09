@@ -354,9 +354,15 @@ describe('the tunnel step of the setup', () => {
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);
     // The step uses the path of the token, which the script works out at
-    // the top, so it is worked out here as well.
+    // the top, so it is worked out here as well. It also uses the helper
+    // that starts a service, which is written in the step before.
+    const helperStart = source.indexOf('wait_for_supervisor() {');
+    const helperEnd = source.indexOf('# The relay listens on the loopback interface only');
+    expect(helperStart).toBeGreaterThan(-1);
+    expect(helperEnd).toBeGreaterThan(helperStart);
     return (
       'TOKEN_FILE="${VIDIX_CLOUDFLARE_TOKEN_FILE:-$HOME/.cloudflared/token}"\n' +
+      source.slice(helperStart, helperEnd) +
       source.slice(start, end)
     );
   }
@@ -391,6 +397,13 @@ describe('the tunnel step of the setup', () => {
     const logDir = path.join(prefix, 'var', 'log');
     fs.mkdirSync(logDir, { recursive: true });
     fs.mkdirSync(serviceDir, { recursive: true });
+
+    // The service of the tunnel, with the folder the supervisor puts in it.
+    // Without it the setup would wait for the supervisor, which is what
+    // happens on a phone where the service was just written.
+    const service = path.join(serviceDir, 'vidix-cloudflared');
+    fs.mkdirSync(path.join(service, 'supervise'), { recursive: true });
+    fs.writeFileSync(path.join(service, 'supervise', 'ok'), '');
 
     if (token !== undefined) {
       fs.mkdirSync(path.join(home, '.cloudflared'), { recursive: true });
@@ -488,6 +501,130 @@ describe('the tunnel service', () => {
   });
 });
 
+describe('starting the services', () => {
+  // The supervisor does not watch the service folder for changes. It looks
+  // through it every few seconds, and only when it has found a service does
+  // the "supervise" folder appear inside it. Until then there is nothing
+  // for "sv up" to talk to, and it says:
+  //
+  //     warning: <service>: unable to open supervise/ok: file does not exist
+  //
+  // A service that was just written therefore has to be waited for before
+  // it is started. Without the wait, a service that is new fails to start
+  // while the ones that were there already start, and the difference looks
+  // random.
+  function helpers() {
+    const source = fs.readFileSync(setupTermux, 'utf8');
+    const start = source.indexOf('wait_for_supervisor() {');
+    const end = source.indexOf('# The relay listens on the loopback interface only');
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    return source.slice(start, end);
+  }
+
+  // The helpers are taken out of the script and run on their own, so that
+  // each of the things that can go wrong is checked with the real text.
+  function runHelper(body, { supervised = true } = {}) {
+    const home = tempDir();
+    const prefix = path.join(home, 'prefix');
+    const serviceDir = path.join(prefix, 'var', 'service');
+    const service = path.join(serviceDir, 'vidix-cloudflared');
+    fs.mkdirSync(service, { recursive: true });
+
+    if (supervised) {
+      fs.mkdirSync(path.join(service, 'supervise'), { recursive: true });
+      fs.writeFileSync(path.join(service, 'supervise', 'ok'), '');
+    }
+
+    // A stand-in for the Termux command that starts a service. It leaves a
+    // mark behind, so the test can tell whether it was called at all.
+    const bin = tempDir();
+    const marker = path.join(bin, 'called');
+    fs.writeFileSync(
+      path.join(bin, 'sv-enable'),
+      `#!/usr/bin/env bash\necho called > ${marker}\nexit 0\n`,
+      { mode: 0o755 },
+    );
+
+    const script = path.join(home, 'helper.sh');
+    fs.writeFileSync(script, `SERVICE_DIR=${serviceDir}\n` + helpers() + '\n' + body);
+
+    const result = spawnSync('bash', [script], {
+      encoding: 'utf8',
+      timeout: 60000,
+      env: {
+        ...process.env,
+        HOME: home,
+        PREFIX: prefix,
+        SVDIR: serviceDir,
+        VIDIX_SUPERVISOR_TRIES: '2',
+        PATH: `${bin}:${process.env.PATH}`,
+      },
+    });
+    return { result, called: fs.existsSync(marker) };
+  }
+
+  it('waits for the supervisor to take up a new service', () => {
+    const { result } = runHelper(
+      'if wait_for_supervisor vidix-cloudflared; then echo "supervised"; else echo "not supervised"; fi\n',
+    );
+    expect(result.stdout).toContain('supervised');
+    expect(result.stdout).not.toContain('not supervised');
+  });
+
+  it('gives up when the supervisor never takes the service up', () => {
+    const { result } = runHelper(
+      'if wait_for_supervisor vidix-cloudflared; then echo "supervised"; else echo "not supervised"; fi\n',
+      { supervised: false },
+    );
+    expect(result.stdout).toContain('not supervised');
+  });
+
+  it('starts a service that the supervisor has taken up', () => {
+    const { result, called } = runHelper(
+      'if enable_service vidix-cloudflared; then echo "enabled"; else echo "not enabled"; fi\n',
+    );
+    expect(result.stdout).toContain('enabled');
+    // The command that starts the service was run.
+    expect(called).toBe(true);
+  });
+
+  it('does not start a service the supervisor has not taken up yet', () => {
+    // This is the failure that was seen on the phone:
+    //
+    //     warning: vidix-cloudflared: unable to open supervise/ok: ...
+    //
+    // The service was new, so the supervisor had not looked at it yet.
+    const { result, called } = runHelper(
+      'if enable_service vidix-cloudflared; then echo "enabled"; else echo "not enabled"; fi\n',
+      { supervised: false },
+    );
+    expect(result.stdout).toContain('not enabled');
+    expect(result.stderr).toContain('has not taken up');
+    // The command that starts the service was not run, because it would
+    // have failed.
+    expect(called).toBe(false);
+  });
+
+  it('is used for every service the setup starts', () => {
+    const source = fs.readFileSync(setupTermux, 'utf8');
+    // Every service goes through the same helper, so that none of them
+    // depends on the order the supervisor happens to look in.
+    expect(source).toContain('enable_service() {');
+    expect(source).toMatch(/enable_service vidix-cloudflared/);
+    expect(source).toMatch(/enable_service "\$service"/);
+  });
+
+  it('says so when the supervisor is not running at all', () => {
+    const source = fs.readFileSync(setupTermux, 'utf8');
+    // The supervisor is started when a Termux session opens. A shell that
+    // was opened before the packages were installed does not have it, and
+    // then no service can start at all.
+    expect(source).toContain('supervisor_running()');
+    expect(source).toContain('The service supervisor is not running');
+  });
+});
+
 describe('nginx configuration', () => {
   it('is shared between the Raspberry Pi and the phone', () => {
     const template = fs.readFileSync(nginxTemplate, 'utf8');
@@ -506,7 +643,10 @@ describe('nginx configuration', () => {
     const filled = path.join(root, 'server.conf');
     const result = spawnSync(
       'bash',
-      ['-c', `sed -e 's|__LISTEN_PORT__|8080|g' -e 's|__WEB_ROOT__|/tmp/www|g' ${nginxTemplate} > ${filled}`],
+      [
+        '-c',
+        `sed -e 's|__LISTEN_PORT__|8080|g' -e 's|__EXTRA_LISTEN__||g' -e 's|__WEB_ROOT__|/tmp/www|g' ${nginxTemplate} > ${filled}`,
+      ],
       { encoding: 'utf8' },
     );
     expect(result.status).toBe(0);
@@ -521,6 +661,26 @@ describe('nginx configuration', () => {
     // The configuration lives in one place, so the two machines cannot drift
     // apart.
     expect(setup).toContain('scripts/nginx/server.conf');
+  });
+
+  it('answers on port 8080 on the Raspberry Pi as well', () => {
+    const setup = fs.readFileSync(path.join(repoRoot, 'setup.sh'), 'utf8');
+    // The tunnel sends everything to one address, and that address is
+    // written down once for the whole tunnel, not once for each machine.
+    // The phone cannot use port 80, because an app on Android is not
+    // allowed to take a port below 1024, so the address of the tunnel has
+    // to be http://localhost:8080. For that to work on the Pi as well, the
+    // Pi has to answer on 8080 too.
+    expect(setup).toContain('__EXTRA_LISTEN__');
+    expect(setup).toContain('listen 8080;');
+    expect(setup).toContain('listen [::]:8080;');
+  });
+
+  it('leaves the extra port empty on the phone', () => {
+    const setup = fs.readFileSync(setupTermux, 'utf8');
+    // The phone already answers on 8080, and that is the port the tunnel
+    // is pointed at, so there is nothing to add.
+    expect(setup).toContain('s|__EXTRA_LISTEN__||g');
   });
 });
 

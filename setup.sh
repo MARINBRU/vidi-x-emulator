@@ -175,10 +175,24 @@ sudo systemctl restart localshare.service
 # The configuration file is shared with the phone setup, so the two machines
 # can never drift apart. Only the port and the web root are filled in, and on
 # a Raspberry Pi those are the usual ones.
+#
+# The Pi also answers on port 8080. The tunnel sends everything to one
+# address, and the address is written down once for the whole tunnel, not
+# once for each machine. The phone cannot use port 80, because an app on
+# Android is not allowed to take a port below 1024, so the address of the
+# tunnel has to be http://localhost:8080. For that to work on the Pi as
+# well, the Pi has to answer on 8080 too.
 echo "[7/8] Configuring Nginx..."
-sed -e "s|__LISTEN_PORT__|80|g" \
-    -e "s|__WEB_ROOT__|/var/www/html|g" \
-    "$SCRIPT_DIR/scripts/nginx/server.conf" | sudo tee /etc/nginx/sites-available/default > /dev/null
+EXTRA_LISTEN=$'    listen 8080;\n    listen [::]:8080;'
+awk -v port=80 -v extra="$EXTRA_LISTEN" -v root=/var/www/html '
+  {
+    line = $0
+    gsub(/__LISTEN_PORT__/, port, line)
+    gsub(/__EXTRA_LISTEN__/, extra, line)
+    gsub(/__WEB_ROOT__/, root, line)
+    print line
+  }
+' "$SCRIPT_DIR/scripts/nginx/server.conf" | sudo tee /etc/nginx/sites-available/default > /dev/null
 
 sudo nginx -t
 sudo systemctl enable --now nginx
