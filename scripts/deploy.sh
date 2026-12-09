@@ -53,6 +53,16 @@ else
   echo "[deploy] Branch '$BRANCH' is not on the remote. Keeping the current checkout." >&2
 fi
 
+# The build needs the lock file. Without it npm has nothing to install from,
+# and the failure it reports is long and hard to read. This says plainly
+# that the branch does not hold the code.
+if [[ ! -f "$REPO_DIR/package-lock.json" ]]; then
+  echo "[deploy] There is no package-lock.json in '$BRANCH'." >&2
+  echo "[deploy] That branch does not hold the site, so there is nothing to publish." >&2
+  echo "[deploy] Fetch it and try again, or set VIDIX_BRANCH to the branch you want." >&2
+  exit 1
+fi
+
 if [[ "$SKIP_BUILD" -eq 0 ]]; then
   echo "[deploy] Installing dependencies..."
   # npm ci installs exactly what the lock file says, so every machine ends up

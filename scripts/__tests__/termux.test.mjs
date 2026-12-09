@@ -305,6 +305,17 @@ describe('deploy script', () => {
     const result = runScript(deploy, {}, ['--nonsense']);
     expect(result.status).toBe(2);
   });
+
+  it('says plainly when the branch does not hold the site', () => {
+    // Without the lock file npm has nothing to install from, and the error
+    // it prints is long and hard to read. The scripts have to say what is
+    // really wrong.
+    for (const script of [setupTermux, path.join(repoRoot, 'setup.sh'), deploy]) {
+      const source = fs.readFileSync(script, 'utf8');
+      expect(source).toContain('package-lock.json');
+      expect(source).toMatch(/does not hold the site/);
+    }
+  });
 });
 
 describe('the scripts find the platform helper', () => {
