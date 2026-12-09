@@ -94,6 +94,18 @@ else
   echo "Branch '$DEPLOY_BRANCH' is not on the remote. Keeping the current checkout." >&2
 fi
 
+# The build needs the lock file. Without it npm has nothing to install from,
+# and the failure it reports is long and hard to read. This says plainly
+# that the branch does not hold the code.
+if [[ ! -f "$SCRIPT_DIR/package-lock.json" ]]; then
+  echo "" >&2
+  echo "There is no package-lock.json in '$DEPLOY_BRANCH'." >&2
+  echo "That branch does not hold the site, so there is nothing to build." >&2
+  echo "Fetch it and try again, or set VIDIX_BRANCH to the branch you want:" >&2
+  echo "  git fetch origin && git checkout <branch>" >&2
+  exit 1
+fi
+
 # npm installs the Android ARM64 builds of the native parts on its own, so
 # nothing has to be compiled on the phone.
 npm ci --legacy-peer-deps --no-audit --no-fund
