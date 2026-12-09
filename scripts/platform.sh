@@ -49,8 +49,13 @@ fi
 #
 # On Linux nginx owns port 80, because it runs as root.
 # On Android an app cannot bind a port below 1024 without root, so nginx
-# listens on 8080 there. The Cloudflare Tunnel points at whichever port this
-# machine uses.
+# listens on 8080 there.
+#
+# The Cloudflare Tunnel does not have a port per machine. It has one
+# address for the whole tunnel, and every connector of that tunnel uses it.
+# So when two machines are in the same tunnel, both of them have to answer
+# on the port of that address. The Pi answers on 80 and on 8080 for that
+# reason, and the tunnel points at 8080.
 if [[ "$VIDIX_PLATFORM" == "termux" ]]; then
   : "${VIDIX_HTTP_PORT:=8080}"
 else

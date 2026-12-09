@@ -171,7 +171,11 @@ mkdir -p "$PREFIX/var/lib/nginx/client-body" "$PREFIX/var/lib/nginx/proxy"
 mkdir -p "$PREFIX/var/lib/nginx/fastcgi" "$PREFIX/var/lib/nginx/uwsgi"
 mkdir -p "$PREFIX/var/lib/nginx/scgi"
 
+# The extra port is left empty here, because the phone already answers on
+# 8080 and that is the port the tunnel is pointed at. The Pi needs the
+# extra lines, because it answers on port 80 as well.
 sed -e "s|__LISTEN_PORT__|$HTTP_PORT|g" \
+    -e "s|__EXTRA_LISTEN__||g" \
     -e "s|__WEB_ROOT__|$WEB_ROOT|g" \
     "$SCRIPT_DIR/scripts/nginx/server.conf" > "$NGINX_DIR/vidix-server.conf"
 
@@ -224,6 +228,54 @@ mkdir -p "$APP_DIR"
 cp "$SCRIPT_DIR/localshare/server.mjs" "$APP_DIR/server.mjs"
 cp "$SCRIPT_DIR/localshare/index.html" "$APP_DIR/index.html"
 chmod 755 "$APP_DIR/server.mjs"
+
+# The supervisor does not watch the service directory for changes. It looks
+# through it now and then, every few seconds, and only when it has found a
+# service does the "supervise" folder appear inside it. Until then there is
+# nothing for "sv up" to talk to, and it says so:
+#
+#     warning: <service>: unable to open supervise/ok: file does not exist
+#
+# So a service that was just written has to be waited for before it is
+# started. Otherwise a service that is new fails to start, while the ones
+# that were there already start, and the difference looks random.
+wait_for_supervisor() {
+  local service="$1"
+  local tries="${2:-${VIDIX_SUPERVISOR_TRIES:-30}}"
+  while (( tries > 0 )); do
+    [[ -e "$SERVICE_DIR/$service/supervise/ok" ]] && return 0
+    sleep 1
+    (( tries-- ))
+  done
+  return 1
+}
+
+# The supervisor is the runsvdir process that watches the service folder.
+# It is started when a Termux session opens, and without it no service can
+# start at all. The check looks through the process list, because the
+# package that holds the usual tools for this is not one of the ones the
+# setup installs.
+supervisor_running() {
+  local pid
+  for pid in /proc/[0-9]*; do
+    [[ -r "$pid/cmdline" ]] || continue
+    if tr '\0' '\n' < "$pid/cmdline" 2>/dev/null | grep -qx "runsvdir"; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Starts a service and says whether it started. The waiting is done here,
+# so that every service in the setup is started the same way.
+enable_service() {
+  local service="$1"
+  if ! wait_for_supervisor "$service"; then
+    echo "The supervisor has not taken up $service yet, so it is left off." >&2
+    return 1
+  fi
+  sv-enable "$service"
+}
 
 # The relay listens on the loopback interface only, so it is not reachable
 # from the network without the tunnel.
@@ -425,7 +477,7 @@ if [[ -f "$TOKEN_FILE" ]]; then
     #
     # What it says is read back, so a tunnel that did not start is not
     # reported as one that did.
-    if TUNNEL_OUTPUT="$(sv-enable vidix-cloudflared 2>&1)"; then
+    if TUNNEL_OUTPUT="$(enable_service vidix-cloudflared 2>&1)"; then
       echo "The tunnel is running against $TOKEN_FILE."
       echo "Point the tunnel at http://localhost:$HTTP_PORT."
     else
@@ -452,10 +504,18 @@ sv-disable nginx 2>/dev/null || true
 # this script does the job on every version.
 sv-disable cloudflared 2>/dev/null || true
 
-for service in vidix-nginx vidix-localshare vidix-deploy-hook vidix-watchdog vidix-cloudflared; do
-  [[ -d "$SERVICE_DIR/$service" ]] || continue
-  sv-enable "$service" 2>/dev/null || true
-done
+# Without the supervisor nothing can start, and waiting for it on every
+# service would only make the setup slow. So it is checked first.
+if supervisor_running; then
+  for service in vidix-nginx vidix-localshare vidix-deploy-hook vidix-watchdog vidix-cloudflared; do
+    [[ -d "$SERVICE_DIR/$service" ]] || continue
+    enable_service "$service" 2>/dev/null || true
+  done
+else
+  echo "The service supervisor is not running, so the services were not started." >&2
+  echo "It is started when a Termux session opens. Open a new session and" >&2
+  echo "run this again, and the services will come up." >&2
+fi
 
 # The cron daemon comes from the cronie package, and it ships a service of
 # its own. It is started with the same command as the others, which removes
