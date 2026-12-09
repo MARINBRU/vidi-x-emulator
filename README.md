@@ -239,6 +239,8 @@ The script installs the packages, builds the site, publishes it, and starts the 
 
 Everything it needs is an official Termux package, so nothing is compiled by hand and no root is needed: `nginx`, `cloudflared`, `nodejs-lts`, `npm`, `termux-services`, `termux-tools` and `cronie`.
 
+**Open a new Termux session when it is done.** The `sv` commands find the services through `SVDIR`, which the profile sets, and the profile is only read when a shell starts. A shell that was open before the packages were installed does not know where the services are, and says `unable to change to service directory`. A new session fixes it. The same is true after the setup is run again later.
+
 #### 4. Two settings that only you can make
 
 - **Turn off the battery optimisation.** In the Android settings: *Apps → Termux → Battery → Unrestricted*. Without this, Android stops the background services when the phone is idle and the site goes down. This is the single most common reason a Termux server stops working.

@@ -265,6 +265,33 @@ describe('Termux setup script', () => {
     expect(source).toContain('awk');
   });
 
+  it('says plainly that the tunnel did not start', () => {
+    const source = fs.readFileSync(setupTermux, 'utf8');
+    // The tunnel is reported as running only when it really was started.
+    // Saying so when it was not leaves the person looking in the wrong
+    // place for the fault.
+    expect(source).not.toContain('sv-enable cloudflared 2>/dev/null || true');
+    expect(source).toContain('The tunnel did not start');
+    expect(source).toContain('pkg install cloudflared');
+  });
+
+  it('checks that the token holds a token', () => {
+    const source = fs.readFileSync(setupTermux, 'utf8');
+    // A file that was never filled in, or that holds something else, is
+    // noticed here rather than much later by the daemon.
+    expect(source).toContain('does not hold a Cloudflare token');
+    expect(source).toContain('"$TOKEN_FILE"');
+  });
+
+  it('warns when the shell does not know where the services are', () => {
+    const source = fs.readFileSync(setupTermux, 'utf8');
+    // The sv command reads SVDIR, and the profile only sets it when a
+    // shell starts. A shell opened before the packages were installed
+    // looks in /var/service, which does not exist on Android.
+    expect(source).toContain('start-services.sh');
+    expect(source).toMatch(/if \[\[ -z "\$\{SVDIR:-\}" \]\]/);
+  });
+
   it('writes a crontab that cronie can read', () => {
     // The crontab is checked here with the rules of cronie itself, the
     // daemon that reads it. The daemon was read to find them: a line that
@@ -314,6 +341,111 @@ describe('Termux setup script', () => {
     expect(commands).not.toMatch(/\bsudo\b/);
     expect(commands).not.toMatch(/\bsu\s+-c\b/);
     expect(commands).not.toMatch(/\btsu\b/);
+  });
+});
+
+describe('the tunnel step of the setup', () => {
+  // The step is taken out of the script and run on its own, so that each
+  // of the things that can go wrong is checked with the real text.
+  function tunnelStep() {
+    const source = fs.readFileSync(setupTermux, 'utf8');
+    const start = source.indexOf('TOKEN_FILE="${VIDIX_CLOUDFLARE_TOKEN_FILE');
+    const end = source.indexOf('# 7. Start everything and make it survive a reboot.');
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    return source.slice(start, end);
+  }
+
+  // A stand-in for the Termux command that starts a service. It does
+  // nothing, and it fails when the test says it should.
+  function fakeSvEnable(fails) {
+    const dir = tempDir();
+    const script = path.join(dir, 'sv-enable');
+    fs.writeFileSync(
+      script,
+      `#!/usr/bin/env bash\nif [[ "${fails ? 'true' : 'false'}" == "true" ]]; then\n  echo "fail: cloudflared: unable to change to service directory" >&2\n  exit 1\nfi\nexit 0\n`,
+      { mode: 0o755 },
+    );
+    return dir;
+  }
+
+  function runTunnelStep({ token, service = true, fails = false } = {}) {
+    const home = tempDir();
+    const prefix = path.join(home, 'prefix');
+    const serviceDir = path.join(prefix, 'var', 'service');
+    const logDir = path.join(prefix, 'var', 'log');
+    fs.mkdirSync(logDir, { recursive: true });
+
+    if (service) {
+      fs.mkdirSync(path.join(serviceDir, 'cloudflared'), { recursive: true });
+    } else {
+      fs.mkdirSync(serviceDir, { recursive: true });
+    }
+
+    if (token !== undefined) {
+      fs.mkdirSync(path.join(home, '.cloudflared'), { recursive: true });
+      fs.writeFileSync(path.join(home, '.cloudflared', 'token'), token);
+    }
+
+    const bin = fakeSvEnable(fails);
+    const script = path.join(home, 'step.sh');
+    fs.writeFileSync(script, tunnelStep());
+
+    const result = spawnSync('bash', [script], {
+      encoding: 'utf8',
+      timeout: 60000,
+      env: {
+        ...process.env,
+        HOME: home,
+        PREFIX: prefix,
+        SVDIR: serviceDir,
+        LOGDIR: logDir,
+        LOG_DIR: logDir,
+        SERVICE_DIR: serviceDir,
+        HTTP_PORT: '8080',
+        PATH: `${bin}:${process.env.PATH}`,
+      },
+    });
+    return result;
+  }
+
+  it('says the tunnel is running when it started', () => {
+    const result = runTunnelStep({ token: 'eyJhIjoiabc' });
+    expect(result.stdout).toContain('The tunnel is running');
+  });
+
+  it('says the tunnel did not start when it did not', () => {
+    const result = runTunnelStep({ token: 'eyJhIjoiabc', fails: true });
+    // The old text claimed the tunnel was running even when the command
+    // had failed, which sent the person looking in the wrong place.
+    expect(result.stdout).not.toContain('The tunnel is running');
+    expect(result.stderr).toContain('The tunnel did not start');
+    // The reason the command gave is passed on.
+    expect(result.stderr).toContain('unable to change to service directory');
+  });
+
+  it('says when there is no token at all', () => {
+    const result = runTunnelStep({});
+    expect(result.stdout).toContain('No tunnel token found');
+  });
+
+  it('says when the token file is empty', () => {
+    const result = runTunnelStep({ token: '' });
+    expect(result.stdout).toContain('is empty');
+    expect(result.stdout).not.toContain('The tunnel is running');
+  });
+
+  it('says when the file holds something that is not a token', () => {
+    const result = runTunnelStep({ token: 'real token' });
+    expect(result.stderr).toContain('does not hold a Cloudflare token');
+    expect(result.stdout).not.toContain('The tunnel is running');
+  });
+
+  it('says when the cloudflared package is not installed', () => {
+    const result = runTunnelStep({ token: 'eyJhIjoiabc', service: false });
+    expect(result.stderr).toContain('The cloudflared package is not installed');
+    expect(result.stderr).toContain('pkg install cloudflared');
+    expect(result.stdout).not.toContain('The tunnel is running');
   });
 });
 
