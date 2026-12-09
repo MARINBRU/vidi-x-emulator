@@ -36,6 +36,15 @@ else
 fi
 export VIDIX_PLATFORM VIDIX_WEB_ROOT VIDIX_LOG_DIR VIDIX_APP_DIR
 
+# The runit supervisor needs these two, and the sv command refuses to work
+# without them. The profile script sets them for every new Termux shell, but
+# a script can also be run from somewhere that never sourced it.
+if [[ "$VIDIX_PLATFORM" == "termux" ]]; then
+  : "${SVDIR:=$PREFIX/var/service}"
+  : "${LOGDIR:=$PREFIX/var/log}"
+  export SVDIR LOGDIR
+fi
+
 # The port the web server listens on.
 #
 # On Linux nginx owns port 80, because it runs as root.
@@ -66,13 +75,15 @@ as_root() {
 # vidix_service_name gives the name a service really has on this platform.
 #
 # The relay is called localshare.service on Linux and vidix-localshare in
-# Termux. The callers use the short name, and the mapping happens here.
+# Termux, and the web server is nginx on Linux and vidix-nginx in Termux.
+# The callers use the short name, and the mapping happens here.
 vidix_service_name() {
   local name="$1"
   if [[ "$VIDIX_PLATFORM" == "termux" ]]; then
     case "$name" in
       localshare) echo "vidix-localshare" ;;
       deploy-hook) echo "vidix-deploy-hook" ;;
+      nginx) echo "vidix-nginx" ;;
       *) echo "$name" ;;
     esac
   else
@@ -107,8 +118,10 @@ vidix_reload_web() {
   if ! vidix_service_running nginx; then
     return 0
   fi
+  local name
+  name="$(vidix_service_name nginx)"
   if [[ "$VIDIX_PLATFORM" == "termux" ]]; then
-    sv reload nginx 2>/dev/null || sv restart nginx
+    sv reload "$name" 2>/dev/null || sv restart "$name"
   else
     as_root systemctl reload nginx
   fi

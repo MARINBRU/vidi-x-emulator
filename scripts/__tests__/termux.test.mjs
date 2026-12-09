@@ -103,6 +103,39 @@ describe('platform helper', () => {
     expect(result.stdout.trim()).toBe('ran');
   });
 
+  it('knows the name the services really have', () => {
+    const prefix = fakeTermuxPrefix();
+    const result = spawnSync(
+      'bash',
+      ['-c', `source ${platform} && echo "$(vidix_service_name localshare) $(vidix_service_name nginx) $(vidix_service_name deploy-hook)"`],
+      { encoding: 'utf8', env: { ...process.env, PREFIX: prefix } },
+    );
+    // The services on Android carry the vidix- prefix, because the names
+    // have to stay clear of the ones the Termux packages bring.
+    expect(result.stdout.trim()).toBe('vidix-localshare vidix-nginx vidix-deploy-hook');
+  });
+
+  it('keeps the plain names on a Raspberry Pi', () => {
+    const result = spawnSync(
+      'bash',
+      ['-c', `source ${platform} && echo "$(vidix_service_name localshare) $(vidix_service_name nginx)"`],
+      { encoding: 'utf8', env: { ...process.env, PREFIX: '' } },
+    );
+    expect(result.stdout.trim()).toBe('localshare nginx');
+  });
+
+  it('exports the runit environment the sv command needs', () => {
+    const prefix = fakeTermuxPrefix();
+    const result = spawnSync('bash', ['-c', `source ${platform} && echo "$SVDIR|$LOGDIR"`], {
+      encoding: 'utf8',
+      env: { ...process.env, PREFIX: prefix },
+    });
+    // Without SVDIR the sv command refuses to work at all.
+    const [svdir, logdir] = result.stdout.trim().split('|');
+    expect(svdir).toBe(path.join(prefix, 'var', 'service'));
+    expect(logdir).toBe(path.join(prefix, 'var', 'log'));
+  });
+
   it('uses sudo on Linux', () => {
     // A fake sudo is put in front of the real one, so the test can see that
     // the command really went through sudo.
@@ -139,10 +172,36 @@ describe('Termux setup script', () => {
   it('starts the services with runit instead of systemd', () => {
     const source = fs.readFileSync(setupTermux, 'utf8');
     expect(source).toContain('$PREFIX/var/service');
-    expect(source).toContain('sv up nginx');
-    expect(source).toContain('sv up vidix-localshare');
+    expect(source).toContain('sv-enable');
+    expect(source).toContain('vidix-localshare');
+    expect(source).toContain('vidix-nginx');
     // Termux has no systemd, so the script must not try to use it.
     expect(source).not.toMatch(/systemctl\s+(start|enable|restart)/);
+  });
+
+  it('uses the Termux service commands and not the runit ones', () => {
+    const source = fs.readFileSync(setupTermux, 'utf8');
+    // Only the lines that run a command matter. A comment that talks about
+    // the difference is fine.
+    const commands = source
+      .split('\n')
+      .filter((line) => !line.trim().startsWith('#'))
+      .join('\n');
+    // "sv enable" is a different command from "sv-enable". It does not
+    // remove the down file, so the service would not come back after a
+    // restart.
+    expect(commands).not.toMatch(/\bsv\s+enable\b/);
+    expect(commands).not.toMatch(/\bsv\s+disable\b/);
+    expect(commands).toContain('sv-enable');
+  });
+
+  it('writes its own nginx configuration', () => {
+    const source = fs.readFileSync(setupTermux, 'utf8');
+    // The package's own nginx.conf has a server block that would answer on
+    // the same port, and a package upgrade would put it back.
+    expect(source).toContain('vidix-server.conf');
+    expect(source).toContain('vidix.conf');
+    expect(source).toContain('nginx -t');
   });
 
   it('makes the services come back after a restart', () => {
@@ -151,6 +210,26 @@ describe('Termux setup script', () => {
     expect(source).toContain('.termux/boot');
     expect(source).toContain('00-vidix');
     expect(source).toContain('termux-wake-lock');
+    // The supervisor is what starts the enabled services, so the boot
+    // script has to start it.
+    expect(source).toContain('start-services.sh');
+  });
+
+  it('exports the runit environment the sv command needs', () => {
+    const source = fs.readFileSync(setupTermux, 'utf8');
+    // The sv command refuses to work without SVDIR, and the profile script
+    // only sets it for a new shell.
+    expect(source).toContain('export SVDIR=');
+    expect(source).toContain('export LOGDIR=');
+  });
+
+  it('runs the watchdog as a service instead of through cron', () => {
+    const source = fs.readFileSync(setupTermux, 'utf8');
+    // Android has no timers and no crond package is needed. The watchdog is
+    // a service that waits between the checks.
+    expect(source).toContain('vidix-watchdog');
+    expect(source).toContain('sleep 300');
+    expect(source).not.toMatch(/crontab|\/etc\/cron\.d/);
   });
 
   it('asks for the battery optimisation to be turned off', () => {

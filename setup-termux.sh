@@ -47,6 +47,13 @@ WEB_ROOT="${VIDIX_WEB_ROOT:-$PREFIX/var/www/html}"
 APP_DIR="${VIDIX_APP_DIR:-$PREFIX/var/lib/vidix}"
 LOG_DIR="$PREFIX/var/log"
 SERVICE_DIR="$PREFIX/var/service"
+NGINX_DIR="$PREFIX/etc/nginx"
+
+# The runit supervisor needs these two. The profile script sets them for
+# every new shell, but this script also runs from places where that has not
+# happened yet.
+export SVDIR="$SERVICE_DIR"
+export LOGDIR="$LOG_DIR"
 
 echo "============================================================"
 echo " marinbrusic.from.hr — Termux Setup on Android"
@@ -57,14 +64,21 @@ echo "============================================================"
 
 # 1. Install the packages.
 #
-# nginx, cloudflared, and nodejs-lts are all official Termux packages, so
-# they are built for Android and do not need a compiler or a root.
+# nginx, cloudflared, nodejs-lts, and npm are all official Termux packages,
+# so they are built for Android and do not need a compiler or a root.
+# termux-tools brings the wake lock, and termux-services the runit
+# supervisor.
 echo "[1/7] Installing packages..."
 pkg update -y
-pkg install -y git curl ca-certificates nginx cloudflared nodejs-lts termux-services cronie termux-tools
+pkg install -y git curl ca-certificates nginx cloudflared nodejs-lts npm termux-services termux-tools
 
 if ! command -v node >/dev/null 2>&1; then
   echo "Node.js is still missing after the installation." >&2
+  exit 1
+fi
+
+if ! command -v npm >/dev/null 2>&1; then
+  echo "npm is still missing after the installation." >&2
   exit 1
 fi
 
@@ -126,84 +140,107 @@ chmod -R 755 "$WEB_ROOT" 2>/dev/null || true
 
 # 4. Configure nginx.
 #
-# The configuration is the same one the Raspberry Pi uses. Only the listen
-# port and the web root change, because Android does not let the app bind
-# port 80 and because the files live inside the Termux prefix.
+# The site configuration is the same one the Raspberry Pi uses. Only the
+# listen port and the web root change, because Android does not let the app
+# bind port 80 and because the files live inside the Termux prefix.
+#
+# The whole nginx configuration is written here, with absolute paths, instead
+# of the one the package installs. The package's own file has a server block
+# that would answer on the same port, and a package upgrade would put it
+# back.
 echo "[4/7] Configuring nginx..."
-mkdir -p "$LOG_DIR/nginx" "$PREFIX/var/lib/nginx" "$PREFIX/tmp"
+mkdir -p "$LOG_DIR/nginx" "$NGINX_DIR" "$PREFIX/tmp"
+mkdir -p "$PREFIX/var/lib/nginx/client-body" "$PREFIX/var/lib/nginx/proxy"
+mkdir -p "$PREFIX/var/lib/nginx/fastcgi" "$PREFIX/var/lib/nginx/uwsgi"
+mkdir -p "$PREFIX/var/lib/nginx/scgi"
 
 sed -e "s|__LISTEN_PORT__|$HTTP_PORT|g" \
     -e "s|__WEB_ROOT__|$WEB_ROOT|g" \
-    "$SCRIPT_DIR/scripts/nginx/server.conf" > "$PREFIX/etc/nginx/vidix.conf"
+    "$SCRIPT_DIR/scripts/nginx/server.conf" > "$NGINX_DIR/vidix-server.conf"
 
-# Termux keeps its own nginx.conf with the paths that the package expects.
-# The site configuration is pulled in from that file, so the paths that
-# Termux sets up stay untouched.
-VIRTUAL_HOST_CONF="$PREFIX/etc/nginx/vidix.conf"
-if ! grep -q "include $VIRTUAL_HOST_CONF" "$PREFIX/etc/nginx/nginx.conf" 2>/dev/null; then
-  # The include goes inside the http block, right before its closing brace.
-  python3 - "$PREFIX/etc/nginx/nginx.conf" "$VIRTUAL_HOST_CONF" << 'PYEOF'
-import re
-import sys
+cat > "$NGINX_DIR/vidix.conf" << EOF
+# The VIDI X site on Android.
+#
+# This file is written by setup-termux.sh. Every path in it is absolute, so
+# the configuration does not depend on the directory nginx was started from.
 
-config_path, include_path = sys.argv[1], sys.argv[2]
-with open(config_path, encoding='utf-8') as handle:
-    text = handle.read()
+worker_processes  1;
+error_log  $LOG_DIR/nginx/error.log  warn;
+pid        $PREFIX/tmp/nginx.pid;
 
-if 'include ' + include_path in text:
-    sys.exit(0)
+events {
+    worker_connections  1024;
+}
 
-# The last closing brace of the file closes the http block.
-index = text.rstrip().rfind('}')
-if index == -1:
-    raise SystemExit('The nginx configuration has no closing brace.')
+http {
+    include       $NGINX_DIR/mime.types;
+    default_type  application/octet-stream;
 
-text = text[:index] + '    include ' + include_path + ';\n' + text[index:]
-with open(config_path, 'w', encoding='utf-8') as handle:
-    handle.write(text)
-PYEOF
+    access_log  $LOG_DIR/nginx/access.log;
+
+    client_body_temp_path $PREFIX/var/lib/nginx/client-body;
+    proxy_temp_path       $PREFIX/var/lib/nginx/proxy;
+    fastcgi_temp_path     $PREFIX/var/lib/nginx/fastcgi;
+    uwsgi_temp_path       $PREFIX/var/lib/nginx/uwsgi;
+    scgi_temp_path        $PREFIX/var/lib/nginx/scgi;
+
+    sendfile        on;
+    keepalive_timeout  65;
+
+    include $NGINX_DIR/vidix-server.conf;
+}
+EOF
+
+# The configuration is checked before anything is started, so a mistake here
+# is reported instead of leaving a silent server.
+if ! nginx -t -c "$NGINX_DIR/vidix.conf" 2>&1 | sed 's/^/    /'; then
+  echo "The nginx configuration is not valid, so nothing was started." >&2
+  exit 1
 fi
-
-nginx -t -c "$PREFIX/etc/nginx/nginx.conf" 2>&1 | sed 's/^/    /' || true
 
 # 5. Install the runit services.
 #
 # Termux keeps the services in $PREFIX/var/service. A directory with a run
-# script is a service, and termux-services starts and supervises it.
+# script is a service, and the supervisor starts and watches it.
 echo "[5/7] Installing the services..."
 mkdir -p "$APP_DIR"
 cp "$SCRIPT_DIR/localshare/server.mjs" "$APP_DIR/server.mjs"
 cp "$SCRIPT_DIR/localshare/index.html" "$APP_DIR/index.html"
 chmod 755 "$APP_DIR/server.mjs"
 
+# The relay listens on the loopback interface only, so it is not reachable
+# from the network without the tunnel.
 mkdir -p "$SERVICE_DIR/vidix-localshare"
 cat > "$SERVICE_DIR/vidix-localshare/run" << EOF
 #!$PREFIX/bin/sh
+export LOCALSHARE_HOST=127.0.0.1
+export LOCALSHARE_PORT=3080
 exec $PREFIX/bin/node $APP_DIR/server.mjs
 EOF
 chmod 700 "$SERVICE_DIR/vidix-localshare/run"
 
-# The relay listens on the loopback interface only, so it is not reachable
-# from the network without the tunnel.
-mkdir -p "$SERVICE_DIR/vidix-localshare/log"
-cat > "$SERVICE_DIR/vidix-localshare/log/run" << EOF
+# nginx runs as a service of its own, with the configuration written above.
+mkdir -p "$SERVICE_DIR/vidix-nginx"
+cat > "$SERVICE_DIR/vidix-nginx/run" << EOF
 #!$PREFIX/bin/sh
-exec $PREFIX/share/termux-services/svlogger -t $LOG_DIR/vidix-localshare
+exec $PREFIX/bin/nginx -c $NGINX_DIR/vidix.conf -g "daemon off;"
 EOF
-chmod 700 "$SERVICE_DIR/vidix-localshare/log/run"
+chmod 700 "$SERVICE_DIR/vidix-nginx/run"
 
 # The deploy hook is the same program as on the Raspberry Pi. It only listens
 # on the loopback interface and only accepts a request with the right
 # signature.
 if [[ -n "${VIDIX_DEPLOY_HOOK_SECRET:-}" ]]; then
-  mkdir -p "$PREFIX/var/lib/vidix"
-  printf 'DEPLOY_HOOK_SECRET=%s\n' "$VIDIX_DEPLOY_HOOK_SECRET" > "$PREFIX/var/lib/vidix/deploy-hook.env"
-  chmod 600 "$PREFIX/var/lib/vidix/deploy-hook.env"
+  mkdir -p "$APP_DIR"
+  # The file holds the secret on its own, so the service script can read it
+  # without having to pick a field out of it.
+  printf '%s' "$VIDIX_DEPLOY_HOOK_SECRET" > "$APP_DIR/deploy-hook.secret"
+  chmod 600 "$APP_DIR/deploy-hook.secret"
 
   mkdir -p "$SERVICE_DIR/vidix-deploy-hook"
   cat > "$SERVICE_DIR/vidix-deploy-hook/run" << EOF
 #!$PREFIX/bin/sh
-export DEPLOY_HOOK_SECRET="\$(cat $PREFIX/var/lib/vidix/deploy-hook.env | sed 's/^DEPLOY_HOOK_SECRET=//')"
+export DEPLOY_HOOK_SECRET="\$(cat $APP_DIR/deploy-hook.secret)"
 export DEPLOY_HOOK_PORT=3090
 export DEPLOY_HOOK_BRANCH=$DEPLOY_BRANCH
 export DEPLOY_HOOK_REPO=$SCRIPT_DIR
@@ -215,6 +252,40 @@ EOF
 else
   echo "No VIDIX_DEPLOY_HOOK_SECRET given, so the deploy hook stays off."
 fi
+
+# The watchdog checks the services every five minutes. On Linux a systemd
+# timer does that. Android has no timers, so the watchdog runs as a service
+# of its own that simply waits between the checks.
+mkdir -p "$SERVICE_DIR/vidix-watchdog"
+cat > "$SERVICE_DIR/vidix-watchdog/run" << EOF
+#!$PREFIX/bin/sh
+# The watchdog. It checks the services and restarts the ones that stopped
+# answering, then waits five minutes and does it again.
+#
+# The runit supervisor watches this script, so it comes back on its own if it
+# ever stops.
+while true; do
+  $PREFIX/bin/bash $SCRIPT_DIR/scripts/watchdog.sh
+  sleep 300
+done
+EOF
+chmod 700 "$SERVICE_DIR/vidix-watchdog/run"
+
+# Every service writes its output through svlogger, which is what the other
+# Termux packages use. It keeps the files in $LOGDIR/sv/<service>, and the
+# sizes stay bounded.
+for service in vidix-localshare vidix-nginx vidix-deploy-hook vidix-watchdog; do
+  [[ -d "$SERVICE_DIR/$service" ]] || continue
+  mkdir -p "$SERVICE_DIR/$service/log"
+  cat > "$SERVICE_DIR/$service/log/run" << EOF
+#!$PREFIX/bin/sh
+export SVDIR="$SERVICE_DIR"
+export LOGDIR="$LOG_DIR"
+svlogger="$PREFIX/share/termux-services/svlogger"
+exec "\${svlogger}" "\$@"
+EOF
+  chmod 700 "$SERVICE_DIR/$service/log/run"
+done
 
 # 6. The Cloudflare Tunnel.
 #
@@ -231,60 +302,49 @@ fi
 if [[ -f "$TOKEN_FILE" ]]; then
   # The cloudflared package in Termux already ships a service that reads the
   # token from this file, so it only has to be started.
-  sv enable cloudflared 2>/dev/null || true
-  rm -f "$SERVICE_DIR/cloudflared/down"
-  sv up cloudflared 2>/dev/null || true
+  #
+  # sv-enable is the Termux command. It removes the "down" file, which is
+  # what tells the supervisor not to start a service, and then starts it.
+  # The plain "sv enable" is a different command and does not do this.
+  sv-enable cloudflared 2>/dev/null || true
   echo "The tunnel is running against $TOKEN_FILE."
   echo "Point the tunnel at http://localhost:$HTTP_PORT."
 else
   echo "No tunnel token found at $TOKEN_FILE, so the tunnel stays off."
-  echo "Put the token there, then run: sv up cloudflared"
+  echo "Put the token there, then run: sv-enable cloudflared"
 fi
 
 # 7. Start everything and make it survive a reboot.
 echo "[7/7] Starting the services..."
-for service in vidix-localshare vidix-deploy-hook; do
-  if [[ -d "$SERVICE_DIR/$service" ]]; then
-    sv enable "$service" 2>/dev/null || true
-    sv up "$service" 2>/dev/null || true
-  fi
+
+# The nginx service that the package installs would answer on the same port
+# as the one set up above, so it is turned off.
+sv-disable nginx 2>/dev/null || true
+
+for service in vidix-nginx vidix-localshare vidix-deploy-hook vidix-watchdog; do
+  [[ -d "$SERVICE_DIR/$service" ]] || continue
+  sv-enable "$service" 2>/dev/null || true
 done
-
-# The nginx package ships its own service. It is enabled here, and the
-# configuration above is what it reads.
-sv enable nginx 2>/dev/null || true
-rm -f "$SERVICE_DIR/nginx/down"
-sv up nginx 2>/dev/null || true
-
-# The watchdog checks the services every five minutes. On Linux a systemd
-# timer does that. Termux has no timers, so crond does it instead.
-mkdir -p "$PREFIX/etc/cron.d" "$PREFIX/var/spool/cron"
-CRON_TAB="$PREFIX/etc/cron.d/vidix"
-cat > "$CRON_TAB" << EOF
-# The VIDI X watchdog. It restarts the services that stopped answering.
-*/5 * * * * $PREFIX/bin/bash $SCRIPT_DIR/scripts/watchdog.sh
-EOF
-chmod 600 "$CRON_TAB"
-sv enable crond 2>/dev/null || true
-rm -f "$SERVICE_DIR/crond/down"
-sv up crond 2>/dev/null || true
 
 # The site has to come back after the phone is restarted. Termux:Boot runs
 # the scripts in this folder when the phone starts.
+#
+# The important part is the runit supervisor. It is the thing that starts the
+# enabled services, so it has to be running before anything else.
 BOOT_DIR="$HOME/.termux/boot"
 mkdir -p "$BOOT_DIR"
 cat > "$BOOT_DIR/00-vidix" << EOF
 #!$PREFIX/bin/sh
 # Started by Termux:Boot when the phone comes back.
-#
-# The services are started in the background, because the boot script is not
-# allowed to block.
+
+# The wake lock keeps the CPU awake. Without it Android puts the phone to
+# sleep and the services stop answering.
 termux-wake-lock >/dev/null 2>&1 || true
-$PREFIX/bin/sv up nginx >/dev/null 2>&1 || true
-$PREFIX/bin/sv up vidix-localshare >/dev/null 2>&1 || true
-$PREFIX/bin/sv up vidix-deploy-hook >/dev/null 2>&1 || true
-$PREFIX/bin/sv up cloudflared >/dev/null 2>&1 || true
-$PREFIX/bin/sv up crond >/dev/null 2>&1 || true
+
+# The runit supervisor starts every service that was enabled with
+# sv-enable. This is what the Termux services wiki recommends for the boot
+# script.
+$PREFIX/bin/sh -c ". $PREFIX/etc/profile.d/start-services.sh" >/dev/null 2>&1 || true
 EOF
 chmod 700 "$BOOT_DIR/00-vidix"
 
@@ -305,7 +365,9 @@ echo "============================================================"
 echo " To publish a later change:"
 echo "   bash scripts/deploy.sh"
 echo " To watch the services:"
-echo "   sv status nginx vidix-localshare"
+echo "   sv status vidix-nginx vidix-localshare"
+echo " To read the log of a service:"
+echo "   cat $LOG_DIR/sv/vidix-nginx/current"
 echo "============================================================"
 echo " Two things still need your hands:"
 echo "   1. Turn off the battery optimisation for Termux in the Android"

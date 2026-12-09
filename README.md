@@ -211,31 +211,67 @@ The rest is hardware:
 
 An old phone can be the host instead of the Pi. It is not a Raspberry Pi, so a few things are different, but the site, the nginx configuration, the relay, and the deploy hook are exactly the same code.
 
-`setup-termux.sh` does the work on a phone with [Termux](https://f-droid.org/packages/com.termux/):
+#### 1. Install Termux
+
+Install **Termux** and **Termux:Boot** from [F-Droid](https://f-droid.org/packages/com.termux/) or the [Termux GitHub releases](https://github.com/termux/termux-app/releases). Do not use the Play Store version: it is years out of date and it cannot install these packages.
+
+Open Termux once and let it finish the first run.
+
+#### 2. Give it the shared storage and the packages
 
 ```bash
+termux-setup-storage
+pkg update && pkg upgrade
 pkg install git
+```
+
+`termux-setup-storage` asks for permission to read the shared storage. It is needed for the repository to be reachable in the normal places.
+
+#### 3. Fetch the code and run the setup
+
+```bash
 git clone https://github.com/MARINBRU/vidi-x-emulator.git
 cd vidi-x-emulator
 bash setup-termux.sh
 ```
 
-Termux and Termux:Boot come from F-Droid or the Termux GitHub releases, and `termux-setup-storage` has to be run once so the script can read the shared storage.
+The script installs the packages, builds the site, publishes it, and starts the services. It takes a few minutes, because the site is built on the phone.
 
-What is different on Android, and why:
+Everything it needs is an official Termux package, so nothing is compiled by hand and no root is needed: `nginx`, `cloudflared`, `nodejs-lts`, `npm`, `termux-services` and `termux-tools`.
+
+#### 4. Two settings that only you can make
+
+- **Turn off the battery optimisation.** In the Android settings: *Apps → Termux → Battery → Unrestricted*. Without this, Android stops the background services when the phone is idle and the site goes down. This is the single most common reason a Termux server stops working.
+- **Put the Cloudflare Tunnel token in place.** The token goes into `~/.cloudflared/token`, and the tunnel has to point at `http://localhost:8080`. The script prints the exact commands.
+
+#### 5. Check that it works
+
+```bash
+curl -s http://localhost:8080/ | head -5
+sv status vidix-nginx vidix-localshare
+cat $PREFIX/var/log/sv/vidix-nginx/current
+```
+
+#### What is different on Android, and why
 
 - **No root and no systemd.** Everything lives inside the Termux prefix, which the Termux user owns. The services are runit services instead of systemd units, and `scripts/platform.sh` is the one place that knows which kind of machine it is on. The deploy script and the watchdog work the same way on both.
-- **nginx listens on port 8080.** Android does not let an ordinary app bind a port below 1024, so port 80 is not available without root. The Cloudflare Tunnel points at `http://localhost:8080` instead. The tunnel itself is an official Termux package, so it needs no root either.
-- **The packages are the official Termux ones.** `nginx`, `cloudflared`, `nodejs-lts` and `termux-services` all exist as Termux packages, built for Android. Nothing is compiled on the phone, and `npm` picks the Android ARM64 build of the native parts by itself.
-- **The watchdog runs from crond.** There are no systemd timers on Android, so the same watchdog script is started by a cron entry every five minutes.
-- **Termux:Boot brings it back.** The script in `~/.termux/boot/00-vidix` starts every service when the phone restarts, and takes a wake lock so Android does not put the phone to sleep.
+- **nginx listens on port 8080.** Android does not let an ordinary app bind a port below 1024, so port 80 is not available without root. The Cloudflare Tunnel points at `http://localhost:8080` instead.
+- **The nginx configuration is written by the setup script.** The one the package installs has a server block of its own that would answer on the same port, and a package upgrade would put it back. The script writes its own file instead and turns the package service off.
+- **The watchdog is a service of its own.** Android has no systemd timers, so the same watchdog script runs in a loop inside a runit service, with the supervisor watching over it.
+- **Termux:Boot brings it back.** The script in `~/.termux/boot/00-vidix` takes a wake lock and starts the runit supervisor, which then starts every enabled service when the phone restarts.
+- **The service names carry a prefix.** They are `vidix-nginx`, `vidix-localshare`, `vidix-deploy-hook` and `vidix-watchdog`, so they cannot collide with the names the Termux packages bring. `sv-enable` and `sv-disable` are the commands to use, not `sv enable` and `sv disable`.
 
-Two things still need a hand on the phone, because they are settings Android keeps to itself:
+#### Updating it later
 
-- **Turn off the battery optimisation for Termux.** In the Android settings, under *Apps → Termux → Battery*, choose *Unrestricted*. Without it Android stops the background services when the phone is idle, and the site goes down.
-- **Put the Cloudflare Tunnel token in place.** The token goes into `~/.cloudflared/token`, and the tunnel has to point at `http://localhost:8080`.
+The same command as on the Pi:
 
-A phone has its own risks. The battery is the first one: it sits at a high charge for months, and it wears out. The charge limit in the Samsung battery settings helps, and the phone should be on a charger that cannot do damage. Heat is the second one, so it should be somewhere with air around it. A phone that is already used as a daily driver is a bad host, because a reboot, an update, or a battery swap takes the site down.
+```bash
+cd ~/vidi-x-emulator && bash scripts/deploy.sh
+```
+
+#### The risks of a phone
+
+The battery is the first one: it sits at a high charge for months, and it wears out. The charge limit in the Samsung battery settings helps, and the phone should be on a charger that cannot do damage. Heat is the second one, so it should be somewhere with air around it. A phone that is already used as a daily driver is a bad host, because a reboot, an update, or a battery swap takes the site down.
 
 ### What the sharing pages need
 
