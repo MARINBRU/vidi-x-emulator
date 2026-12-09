@@ -223,13 +223,77 @@ describe('Termux setup script', () => {
     expect(source).toContain('export LOGDIR=');
   });
 
-  it('runs the watchdog as a service instead of through cron', () => {
+  it('runs the watchdog as a service and through cron', () => {
     const source = fs.readFileSync(setupTermux, 'utf8');
-    // Android has no timers and no crond package is needed. The watchdog is
-    // a service that waits between the checks.
+    // Android has no timers, so the cron daemon does the scheduling. The
+    // service that waits between the checks is kept as well, because the
+    // supervisor watches it, so the watchdog still runs if the crontab is
+    // ever lost. Both of them run the same script.
     expect(source).toContain('vidix-watchdog');
     expect(source).toContain('sleep 300');
-    expect(source).not.toMatch(/crontab|\/etc\/cron\.d/);
+    expect(source).toContain('crontab');
+    expect(source).toContain('scripts/watchdog.sh');
+  });
+
+  it('installs the cron daemon from the official package', () => {
+    const source = fs.readFileSync(setupTermux, 'utf8');
+    // cronie is an official Termux package, and it ships a runit service
+    // called crond.
+    expect(source).toContain('cronie');
+    expect(source).toContain('sv-enable crond');
+  });
+
+  it('gives the cron job the environment it needs', () => {
+    const source = fs.readFileSync(setupTermux, 'utf8');
+    // A job started by cron gets almost nothing. The paths the script
+    // needs have to be written into the crontab, because a job does not
+    // know where Termux lives.
+    expect(source).toMatch(/SHELL=\$PREFIX\/bin\/bash/);
+    expect(source).toMatch(/PATH=\$PREFIX\/bin/);
+    expect(source).toMatch(/PREFIX=\$PREFIX/);
+    expect(source).toMatch(/SVDIR=\$SERVICE_DIR/);
+    expect(source).toMatch(/LOGDIR=\$LOG_DIR/);
+    expect(source).toMatch(/\*\/5 \* \* \* \* \$PREFIX\/bin\/bash/);
+  });
+
+  it('replaces its own crontab block instead of piling them up', () => {
+    const source = fs.readFileSync(setupTermux, 'utf8');
+    // Running the setup twice must not leave two watchdog jobs behind, so
+    // the block is marked at both ends and the old one is taken out.
+    expect(source).toContain('# vidix-watchdog:start');
+    expect(source).toContain('# vidix-watchdog:end');
+    expect(source).toContain('awk');
+  });
+
+  it('writes a crontab that cronie can read', () => {
+    // The crontab is checked here with the rules of cronie itself, the
+    // daemon that reads it. The daemon was read to find them: a line that
+    // is not a comment is either an environment line of the form
+    // NAME=value, or a job of five fields and a command. Anything else
+    // makes the daemon refuse the whole file.
+    const source = fs.readFileSync(setupTermux, 'utf8');
+    const block = source.slice(
+      source.indexOf('cat > "$CRONTAB_FILE" << EOF'),
+      source.indexOf('# vidix-watchdog:end'),
+    );
+
+    const lines = block
+      .split('\n')
+      .map((line) => line.replace(/^\s*cat > "\$CRONTAB_FILE" << EOF$/, ''))
+      .filter((line) => line.trim() && !line.trim().startsWith('#'));
+
+    expect(lines.length).toBeGreaterThan(0);
+
+    for (const line of lines) {
+      const environment = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(line);
+      if (environment) continue;
+
+      const fields = line.trim().split(/\s+/);
+      expect(fields.length).toBeGreaterThanOrEqual(6);
+      for (const field of fields.slice(0, 5)) {
+        expect(field).toMatch(/^[\d*,\-/]+$/);
+      }
+    }
   });
 
   it('asks for the battery optimisation to be turned off', () => {
@@ -348,5 +412,97 @@ describe('the scripts find the platform helper', () => {
     // path would show up here as a different exit code.
     expect(result.status).toBe(2);
     expect(result.stderr).not.toContain('No such file or directory');
+  });
+});
+
+describe('the watchdog', () => {
+  const watchdog = path.join(scriptDir, 'watchdog.sh');
+
+  function runWatchdog(extra = {}) {
+    const dir = tempDir();
+    const logFile = path.join(dir, 'watchdog.log');
+    const result = spawnSync('bash', [watchdog], {
+      encoding: 'utf8',
+      timeout: 60000,
+      env: {
+        ...process.env,
+        PREFIX: '',
+        VIDIX_WATCHDOG_LOG: logFile,
+        VIDIX_WATCHDOG_RELAY_URL: 'http://127.0.0.1:59999/health',
+        VIDIX_WATCHDOG_SITE_URL: 'http://127.0.0.1:59998/',
+        ...extra,
+      },
+    });
+    return { result, logFile };
+  }
+
+  it('runs the checks when nothing else is running', () => {
+    const { result } = runWatchdog();
+    expect(result.stdout).toContain('The relay is not answering');
+  });
+
+  it('takes a lock while it works, and gives it back', () => {
+    const dir = tempDir();
+    const lockDir = path.join(dir, 'watchdog.lock');
+    const { result } = runWatchdog({ VIDIX_WATCHDOG_LOCK: lockDir });
+    expect(result.stdout).toContain('The relay is not answering');
+    // The lock is not left behind, or the watchdog would never run again.
+    expect(fs.existsSync(lockDir)).toBe(false);
+  });
+
+  it('does nothing when another copy is already running', () => {
+    const dir = tempDir();
+    const lockDir = path.join(dir, 'watchdog.lock');
+    fs.mkdirSync(lockDir);
+    const { result } = runWatchdog({ VIDIX_WATCHDOG_LOCK: lockDir });
+    // The cron job and the service can fire in the same second. The copy
+    // that finds the lock has to stop, not work on top of the other one.
+    expect(result.stdout).toContain('Another watchdog run is already going');
+    expect(result.stdout).not.toContain('The relay is not answering');
+    expect(result.status).toBe(0);
+  });
+
+  it('takes the lock away from a copy that was killed', () => {
+    const dir = tempDir();
+    const lockDir = path.join(dir, 'watchdog.lock');
+    fs.mkdirSync(lockDir);
+    // A lock that is left behind by a killed copy would keep the watchdog
+    // silent for good, so an old one is cleared.
+    const old = Date.now() / 1000 - 7200;
+    fs.utimesSync(lockDir, old, old);
+    const { result } = runWatchdog({
+      VIDIX_WATCHDOG_LOCK: lockDir,
+      VIDIX_WATCHDOG_LOCK_STALE_SECONDS: '3600',
+    });
+    expect(result.stdout).toContain('The relay is not answering');
+  });
+
+  it('goes on without a lock when none can be made', () => {
+    const dir = tempDir();
+    // The parent of the lock does not exist, so the lock cannot be made.
+    // A watchdog that never runs is worse than two that run at once.
+    const lockDir = path.join(dir, 'no-such-folder', 'watchdog.lock');
+    const { result } = runWatchdog({ VIDIX_WATCHDOG_LOCK: lockDir });
+    expect(result.stdout).toContain('The relay is not answering');
+  });
+
+  it('keeps the lock inside the Termux prefix on Android', () => {
+    const prefix = fakeTermuxPrefix();
+    fs.mkdirSync(path.join(prefix, 'tmp'), { recursive: true });
+    const result = spawnSync('bash', [watchdog], {
+      encoding: 'utf8',
+      timeout: 60000,
+      env: {
+        ...process.env,
+        PREFIX: prefix,
+        VIDIX_WATCHDOG_LOG: path.join(prefix, 'var', 'log', 'watchdog.log'),
+        VIDIX_WATCHDOG_RELAY_URL: 'http://127.0.0.1:59999/health',
+        VIDIX_WATCHDOG_SITE_URL: 'http://127.0.0.1:59998/',
+      },
+    });
+    // The lock has to be somewhere the Termux user may write, and that is
+    // inside the prefix. /tmp does not exist on Android.
+    expect(result.stdout).toContain('The relay is not answering');
+    expect(fs.existsSync(path.join(prefix, 'tmp', 'vidix-watchdog.lock'))).toBe(false);
   });
 });

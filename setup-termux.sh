@@ -67,10 +67,11 @@ echo "============================================================"
 # nginx, cloudflared, nodejs-lts, and npm are all official Termux packages,
 # so they are built for Android and do not need a compiler or a root.
 # termux-tools brings the wake lock, and termux-services the runit
-# supervisor.
+# supervisor. cronie brings the cron daemon, which is what runs the
+# watchdog on the phone.
 echo "[1/7] Installing packages..."
 pkg update -y
-pkg install -y git curl ca-certificates nginx cloudflared nodejs-lts npm termux-services termux-tools
+pkg install -y git curl ca-certificates nginx cloudflared nodejs-lts npm termux-services termux-tools cronie
 
 if ! command -v node >/dev/null 2>&1; then
   echo "Node.js is still missing after the installation." >&2
@@ -266,8 +267,13 @@ else
 fi
 
 # The watchdog checks the services every five minutes. On Linux a systemd
-# timer does that. Android has no timers, so the watchdog runs as a service
-# of its own that simply waits between the checks.
+# timer does that. Android has no timers, so the cron daemon does it here.
+#
+# The watchdog runs twice over, and both ways are kept. The cron job is the
+# scheduler that is asked for, and the service below is the one that is
+# watched by the supervisor, so the watchdog still runs if the crontab is
+# ever lost. The script itself takes a lock, so the two never work at the
+# same time.
 mkdir -p "$SERVICE_DIR/vidix-watchdog"
 cat > "$SERVICE_DIR/vidix-watchdog/run" << EOF
 #!$PREFIX/bin/sh
@@ -282,6 +288,63 @@ while true; do
 done
 EOF
 chmod 700 "$SERVICE_DIR/vidix-watchdog/run"
+
+# The cron daemon runs the watchdog every five minutes.
+#
+# The cronie package ships the daemon and a runit service for it, so all
+# that is needed is a crontab that says when to run the watchdog.
+#
+# The crontab is installed with the crontab command, because that is what
+# puts the file where the daemon looks for it and gives it the right owner.
+# On Android the owner is the number of the app's own user, so the path
+# cannot be written out by hand.
+#
+# A job started by cron gets almost no environment, so what the script
+# needs is written into the crontab: where Termux lives, the shell to use,
+# and where the tools are.
+#
+# The block below is marked at both ends. The marks are what lets the setup
+# take the old block out again, so running it twice does not leave two of
+# them behind.
+CRONTAB_FILE="$PREFIX/tmp/vidix-crontab"
+mkdir -p "$PREFIX/tmp"
+cat > "$CRONTAB_FILE" << EOF
+# vidix-watchdog:start
+# The watchdog of the VIDI X site.
+#
+# This file is written by setup-termux.sh. Every path in it is absolute,
+# because a job started by cron does not know where it is.
+SHELL=$PREFIX/bin/bash
+PATH=$PREFIX/bin:$PREFIX/sbin:/system/bin
+PREFIX=$PREFIX
+HOME=$HOME
+SVDIR=$SERVICE_DIR
+LOGDIR=$LOG_DIR
+
+*/5 * * * * $PREFIX/bin/bash $SCRIPT_DIR/scripts/watchdog.sh
+# vidix-watchdog:end
+EOF
+
+# The crontab command replaces the whole file, so what is already there is
+# read first and the block is added to it. The old block is taken out by
+# its marks, and the jobs that belong to the user are kept.
+if crontab -l > "$CRONTAB_FILE.old" 2>/dev/null; then
+  awk '/^# vidix-watchdog:start$/ { skip = 1; next }
+       /^# vidix-watchdog:end$/   { skip = 0; next }
+       !skip' "$CRONTAB_FILE.old" > "$CRONTAB_FILE.new"
+  cat "$CRONTAB_FILE" >> "$CRONTAB_FILE.new"
+  crontab "$CRONTAB_FILE.new"
+else
+  crontab "$CRONTAB_FILE"
+fi
+rm -f "$CRONTAB_FILE" "$CRONTAB_FILE.old" "$CRONTAB_FILE.new"
+
+if crontab -l 2>/dev/null | grep -q "scripts/watchdog.sh"; then
+  echo "The watchdog runs every five minutes through cron."
+else
+  echo "The crontab could not be read back, so cron may not run the watchdog." >&2
+  echo "The watchdog service still does, so the site is looked after either way." >&2
+fi
 
 # Every service writes its output through svlogger, which is what the other
 # Termux packages use. It keeps the files in $LOGDIR/sv/<service>, and the
@@ -338,6 +401,11 @@ for service in vidix-nginx vidix-localshare vidix-deploy-hook vidix-watchdog; do
   sv-enable "$service" 2>/dev/null || true
 done
 
+# The cron daemon comes from the cronie package, and it ships a service of
+# its own. It is started with the same command as the others, which removes
+# the down file and lets the supervisor start it.
+sv-enable crond 2>/dev/null || true
+
 # The site has to come back after the phone is restarted. Termux:Boot runs
 # the scripts in this folder when the phone starts.
 #
@@ -377,9 +445,11 @@ echo "============================================================"
 echo " To publish a later change:"
 echo "   bash scripts/deploy.sh"
 echo " To watch the services:"
-echo "   sv status vidix-nginx vidix-localshare"
+echo "   sv status vidix-nginx vidix-localshare crond"
 echo " To read the log of a service:"
 echo "   cat $LOG_DIR/sv/vidix-nginx/current"
+echo " To see the cron jobs of the phone:"
+echo "   crontab -l"
 echo "============================================================"
 echo " Two things still need your hands:"
 echo "   1. Turn off the battery optimisation for Termux in the Android"
