@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -78,10 +79,45 @@ describe('the nginx configuration', () => {
 
   it('has the same configuration on the Pi and on the phone', () => {
     // Both machines use this one file, so the two cannot drift apart.
+    // They both write it through the same helper, so even the way it is
+    // written cannot drift apart.
     const setup = fs.readFileSync(path.join(repoRoot, 'setup.sh'), 'utf8');
     const setupTermux = fs.readFileSync(path.join(repoRoot, 'setup-termux.sh'), 'utf8');
+    const render = fs.readFileSync(path.join(repoRoot, 'scripts', 'nginx', 'render.sh'), 'utf8');
 
-    expect(setup).toContain('scripts/nginx/server.conf');
-    expect(setupTermux).toContain('scripts/nginx/server.conf');
+    expect(setup).toContain('scripts/nginx/render.sh');
+    expect(setupTermux).toContain('scripts/nginx/render.sh');
+    // The helper is the one that reads the template.
+    expect(render).toContain('server.conf');
+    expect(render).toContain('__LISTEN_PORT__');
+    expect(render).toContain('__WEB_ROOT__');
+    expect(render).toContain('__EXTRA_LISTEN__');
+  });
+
+  it('writes the same routes on the Pi and on the phone', () => {
+    // The port and the web root are the only things that differ, so the
+    // routes of the two have to be word for word the same.
+    const render = path.join(repoRoot, 'scripts', 'nginx', 'render.sh');
+    const routesOf = (port, extra, root) => {
+      const result = spawnSync(
+        'bash',
+        ['-c', `source ${render} && vidix_render_nginx_server ${port} '${extra}' ${root}`],
+        { encoding: 'utf8' },
+      );
+      expect(result.status).toBe(0);
+      return result.stdout;
+    };
+
+    const pi = routesOf(80, '    listen 8080;\n    listen [::]:8080;', '/var/www/html');
+    const phone = routesOf(8080, '', '/tmp/www');
+
+    const routes = (text) => text.match(/location[^\{]*\{[\s\S]*?\n    \}/g) || [];
+    expect(routes(pi)).toEqual(routes(phone));
+    // The chess page is on both of them.
+    expect(pi).toContain('location /chess/');
+    expect(phone).toContain('location /chess/');
+    // And the port is the only thing that is different.
+    expect(pi).toContain('listen 80 default_server;');
+    expect(phone).toContain('listen 8080 default_server;');
   });
 });

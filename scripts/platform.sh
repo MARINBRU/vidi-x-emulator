@@ -36,6 +36,36 @@ else
 fi
 export VIDIX_PLATFORM VIDIX_WEB_ROOT VIDIX_LOG_DIR VIDIX_APP_DIR
 
+# The configuration of the web server. On Linux it is the file that the
+# package of nginx reads, and on the phone it is the file that the main
+# configuration of nginx includes.
+if [[ "$VIDIX_PLATFORM" == "termux" ]]; then
+  : "${VIDIX_NGINX_SITE_CONF:=$PREFIX/etc/nginx/vidix-server.conf}"
+else
+  : "${VIDIX_NGINX_SITE_CONF:=/etc/nginx/sites-available/default}"
+fi
+export VIDIX_NGINX_SITE_CONF
+
+# The chess service runs from a directory of its own, the same way the relay
+# runs from one. The files of the page and the files of the service are kept
+# apart, because the page is published to the web root and the service runs
+# from the copy that belongs to it.
+if [[ "$VIDIX_PLATFORM" == "termux" ]]; then
+  : "${VIDIX_CHESS_DIR:=$PREFIX/var/lib/vidix/chess}"
+else
+  : "${VIDIX_CHESS_DIR:=/opt/chess}"
+fi
+export VIDIX_CHESS_DIR
+
+# The unit of the chess service. The name of the unit is chess.service, and
+# the file it is written to is the one systemd reads.
+if [[ "$VIDIX_PLATFORM" == "termux" ]]; then
+  VIDIX_CHESS_UNIT=""
+else
+  : "${VIDIX_CHESS_UNIT:=/etc/systemd/system/chess.service}"
+fi
+export VIDIX_CHESS_UNIT
+
 # The runit supervisor needs these two, and the sv command refuses to work
 # without them. The profile script sets them for every new Termux shell, but
 # a script can also be run from somewhere that never sourced it.
@@ -43,7 +73,12 @@ if [[ "$VIDIX_PLATFORM" == "termux" ]]; then
   : "${SVDIR:=$PREFIX/var/service}"
   : "${LOGDIR:=$PREFIX/var/log}"
   export SVDIR LOGDIR
+  # The folder where runit keeps the services of the phone.
+  : "${VIDIX_SERVICE_DIR:=$SVDIR}"
+else
+  VIDIX_SERVICE_DIR=""
 fi
+export VIDIX_SERVICE_DIR
 
 # The port the web server listens on.
 #

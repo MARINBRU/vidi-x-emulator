@@ -21,6 +21,7 @@ set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$REPO_DIR/scripts/platform.sh"
+source "$REPO_DIR/scripts/nginx/render.sh"
 
 BRANCH="${VIDIX_BRANCH:-main}"
 WEB_ROOT="${VIDIX_WEB_ROOT}"
@@ -143,18 +144,112 @@ fi
 
 # The chess service runs from its own copy of the server, so it needs the
 # new one before it is restarted.
-if [[ -f "$APP_DIR/chess/server.mjs" ]]; then
-  as_root cp "$REPO_DIR/chess/server.mjs" "$APP_DIR/chess/server.mjs"
-  as_root cp "$REPO_DIR/chess/chess-rules.js" "$APP_DIR/chess/chess-rules.js"
-  # On Linux the service runs as the web server user, so the files have to
-  # belong to that user. On Termux they belong to the only user there is.
-  if [[ "$VIDIX_PLATFORM" != "termux" ]]; then
-    as_root chown www-data:www-data "$APP_DIR/chess/server.mjs" || true
-    as_root chown www-data:www-data "$APP_DIR/chess/chess-rules.js" || true
+#
+# The service itself is installed when it is not on the machine yet. A
+# server that was set up before the chess page existed gets it here, so a
+# later change does not need the whole setup script again.
+echo "[deploy] Publishing the chess service..."
+as_root mkdir -p "$VIDIX_CHESS_DIR"
+as_root cp "$REPO_DIR/chess/server.mjs" "$VIDIX_CHESS_DIR/server.mjs"
+as_root cp "$REPO_DIR/chess/chess-rules.js" "$VIDIX_CHESS_DIR/chess-rules.js"
+# On Linux the service runs as the web server user, so the files have to
+# belong to that user. On Termux they belong to the only user there is.
+if [[ "$VIDIX_PLATFORM" != "termux" ]]; then
+  as_root chown www-data:www-data "$VIDIX_CHESS_DIR/server.mjs" || true
+  as_root chown www-data:www-data "$VIDIX_CHESS_DIR/chess-rules.js" || true
+fi
+as_root chmod 755 "$VIDIX_CHESS_DIR/server.mjs"
+as_root chmod 644 "$VIDIX_CHESS_DIR/chess-rules.js"
+
+if [[ "$VIDIX_PLATFORM" == "termux" ]]; then
+  # The phone runs the services with runit, so the service is a small script
+  # in the folder of the runit supervisor.
+  if [[ ! -f "$VIDIX_SERVICE_DIR/vidix-chess/run" ]]; then
+    echo "[deploy] Installing the chess service for the phone..."
+    as_root mkdir -p "$VIDIX_SERVICE_DIR/vidix-chess"
+    as_root tee "$VIDIX_SERVICE_DIR/vidix-chess/run" > /dev/null << EOF
+#!$PREFIX/bin/sh
+export CHESS_HOST=127.0.0.1
+export CHESS_PORT=3081
+exec $PREFIX/bin/node $VIDIX_CHESS_DIR/server.mjs
+EOF
+    as_root chmod 700 "$VIDIX_SERVICE_DIR/vidix-chess/run"
+    sv-enable vidix-chess || true
   fi
-  as_root chmod 755 "$APP_DIR/chess/server.mjs"
-  as_root chmod 644 "$APP_DIR/chess/chess-rules.js"
-  vidix_restart_service chess || echo "[deploy] Could not restart the chess service." >&2
+else
+  # The Raspberry Pi runs the services with systemd, so the service is a
+  # unit of its own. It listens on the loopback interface only, so it is
+  # not reachable from the network without the tunnel.
+  if [[ ! -f "$VIDIX_CHESS_UNIT" ]]; then
+    echo "[deploy] Installing the chess service..."
+    NODE_BIN="$(command -v node)"
+    as_root tee "$VIDIX_CHESS_UNIT" > /dev/null << EOF
+[Unit]
+Description=Chess Puzzle Service
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=${VIDIX_CHESS_DIR}
+Environment=CHESS_HOST=127.0.0.1
+Environment=CHESS_PORT=3081
+ExecStart=${NODE_BIN} ${VIDIX_CHESS_DIR}/server.mjs
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    as_root systemctl daemon-reload
+    as_root systemctl enable chess.service
+  fi
+fi
+vidix_restart_service chess || echo "[deploy] Could not restart the chess service." >&2
+
+# The web server has to know about the chess page, otherwise the page is
+# published but never served. The configuration is written from the
+# template, so it is refreshed when the one on the machine does not have the
+# chess routes yet. The port and the web root are taken from the file that
+# is on the machine, so that nothing else about it changes.
+NGINX_SITE_CONF="$VIDIX_NGINX_SITE_CONF"
+
+if [[ -f "$NGINX_SITE_CONF" ]] && ! grep -q 'location /chess/' "$NGINX_SITE_CONF"; then
+  echo "[deploy] Adding the chess routes to the web server..."
+  listen_port="$(sed -n 's/^[[:space:]]*listen[[:space:]]\{1,\}\([0-9]\{1,\}\)[[:space:]]*default_server;.*/\1/p' "$NGINX_SITE_CONF" | head -1)"
+  web_root="$(sed -n 's/^[[:space:]]*root[[:space:]]\{1,\}\([^;]*\);.*/\1/p' "$NGINX_SITE_CONF" | head -1)"
+  # The lines that listen on a port besides the main one, such as the port
+  # the tunnel is pointed at. They are kept as they are.
+  extra_listen="$(grep -E '^[[:space:]]*listen[[:space:]]' "$NGINX_SITE_CONF" | grep -v 'default_server' | sed 's/^[[:space:]]*/    /' | paste -sd'\n' -)"
+
+  if [[ -n "$listen_port" && -n "$web_root" ]]; then
+    old_conf="$(mktemp)"
+    as_root cp "$NGINX_SITE_CONF" "$old_conf"
+    vidix_render_nginx_server "$listen_port" "$extra_listen" "$web_root" | \
+      as_root tee "$NGINX_SITE_CONF" > /dev/null
+
+    # The new configuration is checked before the web server is told about
+    # it. A configuration it refuses would leave the whole site down, so
+    # the old one is put back when that happens.
+    nginx_ok=0
+    if [[ "$VIDIX_PLATFORM" == "termux" ]]; then
+      nginx -t -c "$PREFIX/etc/nginx/vidix.conf" > /dev/null 2>&1 || nginx_ok=1
+    else
+      as_root nginx -t > /dev/null 2>&1 || nginx_ok=1
+    fi
+    if [[ "$nginx_ok" -ne 0 ]]; then
+      as_root cp "$old_conf" "$NGINX_SITE_CONF"
+      echo "[deploy] The web server did not take the new configuration, so the old one was kept." >&2
+    fi
+    rm -f "$old_conf"
+  else
+    echo "[deploy] The web server configuration could not be read, so it was left alone." >&2
+  fi
 fi
 
 # The web server is told about the new files. On Linux it reloads its

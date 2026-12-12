@@ -641,11 +641,12 @@ describe('nginx configuration', () => {
   it('has no placeholders left after it is filled in', () => {
     const root = tempDir();
     const filled = path.join(root, 'server.conf');
+    const render = path.join(scriptDir, 'nginx', 'render.sh');
     const result = spawnSync(
       'bash',
       [
         '-c',
-        `sed -e 's|__LISTEN_PORT__|8080|g' -e 's|__EXTRA_LISTEN__||g' -e 's|__WEB_ROOT__|/tmp/www|g' ${nginxTemplate} > ${filled}`,
+        `source ${render} && vidix_render_nginx_server 8080 '' /tmp/www > ${filled}`,
       ],
       { encoding: 'utf8' },
     );
@@ -659,8 +660,9 @@ describe('nginx configuration', () => {
   it('is used by the Raspberry Pi setup as well', () => {
     const setup = fs.readFileSync(path.join(repoRoot, 'setup.sh'), 'utf8');
     // The configuration lives in one place, so the two machines cannot drift
-    // apart.
-    expect(setup).toContain('scripts/nginx/server.conf');
+    // apart. Both write it through the same helper.
+    expect(setup).toContain('scripts/nginx/render.sh');
+    expect(setup).toContain('vidix_render_nginx_server');
   });
 
   it('answers on port 8080 on the Raspberry Pi as well', () => {
@@ -671,16 +673,19 @@ describe('nginx configuration', () => {
     // allowed to take a port below 1024, so the address of the tunnel has
     // to be http://localhost:8080. For that to work on the Pi as well, the
     // Pi has to answer on 8080 too.
-    expect(setup).toContain('__EXTRA_LISTEN__');
+    // The extra port is passed on to the helper that writes the file.
+    expect(setup).toContain('EXTRA_LISTEN');
     expect(setup).toContain('listen 8080;');
     expect(setup).toContain('listen [::]:8080;');
+    expect(setup).toContain('vidix_render_nginx_server 80 "$EXTRA_LISTEN"');
   });
 
   it('leaves the extra port empty on the phone', () => {
     const setup = fs.readFileSync(setupTermux, 'utf8');
     // The phone already answers on 8080, and that is the port the tunnel
-    // is pointed at, so there is nothing to add.
-    expect(setup).toContain('s|__EXTRA_LISTEN__||g');
+    // is pointed at, so there is nothing to add. The empty string is
+    // handed to the helper that writes the file.
+    expect(setup).toContain('vidix_render_nginx_server "$HTTP_PORT" ""');
   });
 });
 

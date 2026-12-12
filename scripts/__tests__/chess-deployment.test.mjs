@@ -30,10 +30,10 @@ const PORT = '3081';
 describe('the chess service on the Raspberry Pi', () => {
   it('is installed as a service of its own', () => {
     expect(setup).toContain('/etc/systemd/system/chess.service');
-    expect(setup).toContain('ExecStart=${NODE_BIN} /opt/chess/server.mjs');
+    expect(setup).toContain('ExecStart=${NODE_BIN} ${CHESS_DIR}/server.mjs');
     // The service runs as the web server user and not as root.
     expect(setup).toMatch(/chess\.service[\s\S]*?User=www-data/);
-    expect(setup).toContain('chown -R www-data:www-data /opt/chess');
+    expect(setup).toContain('chown -R www-data:www-data "$CHESS_DIR"');
   });
 
   it('listens on the loopback interface only', () => {
@@ -48,14 +48,14 @@ describe('the chess service on the Raspberry Pi', () => {
 
   it('gets the rules of chess next to it', () => {
     // The service reads the rules from the file next to it.
-    expect(setup).toContain('cp "$SCRIPT_DIR/chess/chess-rules.js" /opt/chess/chess-rules.js');
+    expect(setup).toContain('cp "$SCRIPT_DIR/chess/chess-rules.js" "$CHESS_DIR/chess-rules.js"');
   });
 });
 
 describe('the chess service on the phone', () => {
   it('is a runit service, because Termux has no systemd', () => {
     expect(setupTermux).toContain('mkdir -p "$SERVICE_DIR/vidix-chess"');
-    expect(setupTermux).toContain('exec $PREFIX/bin/node $APP_DIR/chess/server.mjs');
+    expect(setupTermux).toContain('exec $PREFIX/bin/node $VIDIX_CHESS_DIR/server.mjs');
     // Termux has no systemd, so the script must not try to use it.
     expect(setupTermux).not.toMatch(/systemctl\s+(start|enable|restart)/);
   });
@@ -104,8 +104,33 @@ describe('the deploy of the chess page', () => {
   });
 
   it('gives the service its new files and restarts it', () => {
-    expect(deploy).toContain('cp "$REPO_DIR/chess/server.mjs" "$APP_DIR/chess/server.mjs"');
+    // The service runs from a directory of its own, and that directory is
+    // the same one the setup script uses. If the two were different, the
+    // service would keep running the file of the last setup.
+    expect(deploy).toContain('cp "$REPO_DIR/chess/server.mjs" "$VIDIX_CHESS_DIR/server.mjs"');
+    expect(deploy).toContain('cp "$REPO_DIR/chess/chess-rules.js" "$VIDIX_CHESS_DIR/chess-rules.js"');
     expect(deploy).toContain('vidix_restart_service chess');
+  });
+
+  it('installs the service when the machine does not have it yet', () => {
+    // A server that was set up before the chess page existed still has to
+    // end up with the service, without the whole setup script again.
+    expect(deploy).toContain('"$VIDIX_CHESS_UNIT"');
+    expect(deploy).toContain('systemctl enable chess.service');
+    expect(deploy).toContain('systemctl daemon-reload');
+    // The unit is written where systemd reads it.
+    expect(platform).toContain('/etc/systemd/system/chess.service');
+    // The service of the phone is a script for the runit supervisor.
+    expect(deploy).toContain('"$VIDIX_SERVICE_DIR/vidix-chess/run"');
+  });
+
+  it('tells the web server about the chess routes', () => {
+    // Without the routes the page is published but never served.
+    expect(deploy).toContain("location /chess/' \"$NGINX_SITE_CONF\"");
+    expect(deploy).toContain('vidix_render_nginx_server');
+    // The old configuration is put back when the web server refuses the
+    // new one, so a mistake cannot take the whole site down.
+    expect(deploy).toContain('The web server did not take the new configuration');
   });
 
   it('publishes the files of the page on the phone as well', () => {
@@ -119,6 +144,14 @@ describe('the helper of the platform', () => {
     // The services on Android carry the vidix- prefix, because the names
     // have to stay clear of the ones the Termux packages bring.
     expect(platform).toMatch(/chess\) echo "vidix-chess" ;;/);
+  });
+
+  it('knows where the chess service keeps its files', () => {
+    // The setup script and the deploy script have to use the same path,
+    // or else the service would keep running the file of the last setup.
+    expect(platform).toContain('VIDIX_CHESS_DIR');
+    expect(setup).toContain('CHESS_DIR="${VIDIX_CHESS_DIR:-/opt/chess}"');
+    expect(setupTermux).toContain('"$VIDIX_CHESS_DIR/server.mjs"');
   });
 });
 
