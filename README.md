@@ -142,7 +142,19 @@ Typing is helped along: `Tab` indents the selection, `Enter` opens an indented l
 
 The workspace lives in cookies scoped to `/htmlstudio`, so it never bloats the request headers of the other pages. A workspace too large for that budget moves into local storage instead, and the badge in the header shows which one is in use. The preview runs in a sandboxed frame: scripts work, but the previewed page cannot read the cookies of the studio itself.
 
-On the Ubuntu VM, run `bash setup.sh` from the repository to build and deploy the emulator, LocalShare, TextShare, and HTML Studio. Setup attempts to enable network time if the system clock is not synchronized, and it waits up to 15 minutes for apt locks without deleting lock files. If apt reports a repository file is “not valid yet”, check `timedatectl`, the VirtualBox host's clock, and the VM's access to network time (UDP 123); setup does not bypass apt's date checks. The existing LocalShare systemd service handles both sharing pages; no additional Cloudflare Tunnel is needed.
+On the Ubuntu VM, run `bash setup.sh` from the repository to build and deploy the emulator, LocalShare, TextShare, HTML Studio, and the chess page. Setup attempts to enable network time if the system clock is not synchronized, and it waits up to 15 minutes for apt locks without deleting lock files. If apt reports a repository file is “not valid yet”, check `timedatectl`, the VirtualBox host's clock, and the VM's access to network time (UDP 123); setup does not bypass apt's date checks. The existing LocalShare systemd service handles both sharing pages; no additional Cloudflare Tunnel is needed.
+
+## Chess puzzles
+
+`/chess/` is a page of chess puzzles. The puzzles come from the public puzzle database of [Lichess](https://lichess.org/training), which holds millions of them and is free to use. A puzzle is asked for at random, and the visitor plays the side that the puzzle is meant for.
+
+The page says at once when a move is wrong, and the board stays where it was so the move can be tried again. A **Hint** tells the visitor the theme of the puzzle and the piece that has to move, and **Give up** shows the whole line. The page also explains how a chess puzzle is solved: where to look for the forcing moves, which themes to look for, and what to do when the visitor is stuck.
+
+The solution of a puzzle never reaches the browser. A small service on the site keeps it, so the answer cannot be read out of the page. That service also plays the other side, and it plays it with the engines of Lichess as well: the [tablebase](https://tablebase.lichess.org) when the position has few enough pieces, the cloud engine of Lichess when it has already looked at that position, and otherwise the line that the Lichess engine found when the puzzle was made. The page says where the move of the opponent came from.
+
+The service listens on `127.0.0.1:3081` and answers under `/chess/api/`. It uses only the modules that come with Node, so it starts on the Raspberry Pi and on the phone with Termux without installing anything. The puzzles that are in hand are kept ready for every kind of puzzle, so the free API of Lichess is asked as seldom as possible.
+
+The rules of chess are in `chess/chess-rules.js`, which both the browser and the service use, so the board in the browser and the answer of the service can never disagree. The tests of that file are the perft counts, the numbers every chess program has to give, so the rules are the rules of chess and not only something that looks like them.
 
 ## Search engines
 
@@ -252,7 +264,7 @@ Everything it needs is an official Termux package, so nothing is compiled by han
 
 ```bash
 curl -s http://localhost:8080/ | head -5
-sv status vidix-nginx vidix-localshare vidix-cloudflared crond
+sv status vidix-nginx vidix-localshare vidix-chess vidix-cloudflared crond
 cat $PREFIX/var/log/sv/vidix-nginx/current
 crontab -l
 ```
@@ -267,7 +279,7 @@ The `crontab -l` should show the watchdog job, and `crond` should be up. If `cro
 - **The nginx configuration is written by the setup script.** The one the package installs has a server block of its own that would answer on the same port, and a package upgrade would put it back. The script writes its own file instead and turns the package service off.
 - **The watchdog runs from cron and from a service.** Android has no systemd timers, so the `cronie` package provides the cron daemon as a runit service, and a crontab runs the watchdog every five minutes. The same script also runs in a loop inside a runit service, so the watchdog still works if the crontab is ever lost. The script takes a lock, so the two never work at the same time.
 - **Termux:Boot brings it back.** The script in `~/.termux/boot/00-vidix` takes a wake lock and starts the runit supervisor, which then starts every enabled service when the phone restarts.
-- **The service names carry a prefix.** They are `vidix-nginx`, `vidix-localshare`, `vidix-deploy-hook`, `vidix-watchdog` and `vidix-cloudflared`, so they cannot collide with the names the Termux packages bring. `sv-enable` and `sv-disable` are the commands to use, not `sv enable` and `sv disable`. The cron daemon is the one that keeps the name of its package, `crond`, because the package brings the service itself.
+- **The service names carry a prefix.** They are `vidix-nginx`, `vidix-localshare`, `vidix-chess`, `vidix-deploy-hook`, `vidix-watchdog` and `vidix-cloudflared`, so they cannot collide with the names the Termux packages bring. `sv-enable` and `sv-disable` are the commands to use, not `sv enable` and `sv disable`. The cron daemon is the one that keeps the name of its package, `crond`, because the package brings the service itself.
 - **The tunnel service is written by the setup script.** The `cloudflared` package does not always bring a service of its own — version 2026.6.1 installs the program and nothing else — so the setup writes one, the same way it writes its own nginx configuration. The update check is turned off in it, because otherwise the program replaces its own file with a Linux build that cannot run on Android.
 - **A new service is waited for.** The runit supervisor does not watch the service folder for changes; it looks through it every few seconds, and only then does the `supervise` folder appear that `sv up` needs. The setup waits for that before it starts a service, so a service that was just written starts as reliably as one that was there already.
 

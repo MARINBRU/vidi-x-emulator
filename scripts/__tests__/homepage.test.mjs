@@ -7,13 +7,14 @@ import { JSDOM } from 'jsdom';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const homeFile = path.join(repoRoot, 'site', 'home.html');
 
-// The four tools the site holds. The homepage is a menu of them, and
+// The five tools the site holds. The homepage is a menu of them, and
 // nothing else.
 const TOOLS = [
   { name: 'VIDI X Emulator', href: '/vidix-emulator/' },
   { name: 'LocalShare', href: '/localshare/' },
   { name: 'TextShare', href: '/textshare/' },
   { name: 'HTML Studio', href: '/htmlstudio/' },
+  { name: 'Chess', href: '/chess/' },
 ];
 
 function home() {
@@ -34,7 +35,7 @@ function visibleText(doc) {
 }
 
 describe('the homepage', () => {
-  it('shows the name of the site and the four buttons, and nothing else', () => {
+  it('shows the name of the site and the buttons of the tools, and nothing else', () => {
     const { doc } = home();
     // The page is a menu. The name of the site and the name of each tool
     // are all that is on it, so that nothing has to be read before the
@@ -42,7 +43,7 @@ describe('the homepage', () => {
     expect(visibleText(doc)).toEqual(['marinbrusic.from.hr', ...TOOLS.map((t) => t.name)]);
   });
 
-  it('has exactly four buttons and they go to the four tools', () => {
+  it('has one button for every tool and they go to the tools', () => {
     const { doc } = home();
     const links = [...doc.querySelectorAll('nav a')];
     expect(links).toHaveLength(TOOLS.length);
@@ -52,7 +53,7 @@ describe('the homepage', () => {
     });
   });
 
-  it('has no links other than the four buttons', () => {
+  it('has no links other than the buttons of the tools', () => {
     const { doc } = home();
     // A link that is not a button would add text to the page or take the
     // visitor somewhere that is not one of the four tools.

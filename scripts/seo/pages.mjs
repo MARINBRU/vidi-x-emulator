@@ -43,6 +43,14 @@ export const PAGES = [
     sources: ['htmlstudio/index.html'],
     priority: '0.8',
   },
+  {
+    path: '/chess/',
+    title: 'Chess Puzzles — Solve a Random Puzzle',
+    description:
+      'Free chess puzzles from the public puzzle database of Lichess. Get a random puzzle, find the move, and play against the Lichess engine.',
+    sources: ['chess/index.html'],
+    priority: '0.8',
+  },
 ];
 
 export function pageUrl(page) {

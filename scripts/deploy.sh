@@ -94,6 +94,9 @@ as_root cp "$REPO_DIR"/textshare/{index.html,style.css,app.js} "$WEB_ROOT/textsh
 as_root mkdir -p "$WEB_ROOT/htmlstudio"
 as_root cp "$REPO_DIR"/htmlstudio/{index.html,style.css,app.js} "$WEB_ROOT/htmlstudio/"
 
+as_root mkdir -p "$WEB_ROOT/chess"
+as_root cp "$REPO_DIR"/chess/{index.html,style.css,app.js,chess-rules.js} "$WEB_ROOT/chess/"
+
 as_root cp "$REPO_DIR/site/home.html" "$WEB_ROOT/index.html"
 as_root cp "$REPO_DIR/dist-seo/sitemap.xml" "$WEB_ROOT/sitemap.xml"
 as_root cp "$REPO_DIR/dist-seo/robots.txt" "$WEB_ROOT/robots.txt"
@@ -136,6 +139,22 @@ if [[ -f "$APP_DIR/server.mjs" ]]; then
   fi
   as_root chmod 755 "$APP_DIR/server.mjs"
   vidix_restart_service localshare || echo "[deploy] Could not restart the relay." >&2
+fi
+
+# The chess service runs from its own copy of the server, so it needs the
+# new one before it is restarted.
+if [[ -f "$APP_DIR/chess/server.mjs" ]]; then
+  as_root cp "$REPO_DIR/chess/server.mjs" "$APP_DIR/chess/server.mjs"
+  as_root cp "$REPO_DIR/chess/chess-rules.js" "$APP_DIR/chess/chess-rules.js"
+  # On Linux the service runs as the web server user, so the files have to
+  # belong to that user. On Termux they belong to the only user there is.
+  if [[ "$VIDIX_PLATFORM" != "termux" ]]; then
+    as_root chown www-data:www-data "$APP_DIR/chess/server.mjs" || true
+    as_root chown www-data:www-data "$APP_DIR/chess/chess-rules.js" || true
+  fi
+  as_root chmod 755 "$APP_DIR/chess/server.mjs"
+  as_root chmod 644 "$APP_DIR/chess/chess-rules.js"
+  vidix_restart_service chess || echo "[deploy] Could not restart the chess service." >&2
 fi
 
 # The web server is told about the new files. On Linux it reloads its
