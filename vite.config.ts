@@ -42,6 +42,11 @@ export default defineConfig({
             '/htmlstudio/index.html': ['htmlstudio/index.html', 'text/html; charset=utf-8'],
             '/htmlstudio/style.css': ['htmlstudio/style.css', 'text/css; charset=utf-8'],
             '/htmlstudio/app.js': ['htmlstudio/app.js', 'application/javascript; charset=utf-8'],
+            '/chess/': ['chess/index.html', 'text/html; charset=utf-8'],
+            '/chess/index.html': ['chess/index.html', 'text/html; charset=utf-8'],
+            '/chess/style.css': ['chess/style.css', 'text/css; charset=utf-8'],
+            '/chess/app.js': ['chess/app.js', 'application/javascript; charset=utf-8'],
+            '/chess/chess-rules.js': ['chess/chess-rules.js', 'application/javascript; charset=utf-8'],
           };
           const file = files[requestUrl.pathname];
           if (file) {
@@ -63,6 +68,14 @@ export default defineConfig({
     host: '0.0.0.0',
     port: 5173,
     allowedHosts: true,
+    proxy: {
+      // The chess page asks the puzzle service for the puzzles and for the
+      // moves. The service listens on the loopback interface only.
+      '/chess/api': {
+        target: 'http://127.0.0.1:3081',
+        changeOrigin: true,
+      },
+    },
   },
   preview: {
     host: '0.0.0.0',

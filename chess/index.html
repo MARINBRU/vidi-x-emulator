@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chess Puzzles — marinbrusic.from.hr</title>
+  <meta name="description" content="Free chess puzzles from the public puzzle database of Lichess. Play a random puzzle, get told at once when a move is wrong, and let the Lichess engine play the other side." />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://marinbrusic.from.hr/chess/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Chess Puzzles — marinbrusic.from.hr" />
+  <meta property="og:description" content="Free chess puzzles from the public puzzle database of Lichess, with a bot on the other side." />
+  <meta property="og:url" content="https://marinbrusic.from.hr/chess/" />
+  <meta property="og:site_name" content="marinbrusic.from.hr" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="theme-color" content="#0f0f11" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="page-head">
+    <p class="eyebrow">marinbrusic.from.hr</p>
+    <h1>Chess puzzles</h1>
+    <p class="lead">
+      Millions of free puzzles from the public puzzle database of
+      <a href="https://lichess.org/training" rel="noopener noreferrer" target="_blank">Lichess</a>.
+      Pick one, find the move, and the Lichess engine plays the other side.
+    </p>
+  </header>
+
+  <main>
+    <section class="play" aria-labelledby="play-heading">
+      <h2 id="play-heading" class="visually-hidden">The puzzle</h2>
+
+      <div class="board-shell">
+        <div id="board" class="board" role="group" aria-label="Chess board"></div>
+        <div id="board-cover" class="board-cover">
+          <p id="cover-text">Loading a puzzle…</p>
+          <button id="cover-button" type="button" hidden>Try again</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="controls">
+          <button id="new-puzzle" type="button" class="primary">New puzzle</button>
+          <button id="hint" type="button">Hint</button>
+          <button id="give-up" type="button">Give up</button>
+        </div>
+
+        <div class="settings">
+          <label for="difficulty">Difficulty</label>
+          <select id="difficulty">
+            <option value="easiest">Easiest</option>
+            <option value="easier">Easier</option>
+            <option value="normal" selected>Normal</option>
+            <option value="harder">Harder</option>
+            <option value="hardest">Hardest</option>
+          </select>
+
+          <label for="theme">Theme</label>
+          <select id="theme">
+            <option value="">Any theme</option>
+            <option value="mate">Mate</option>
+            <option value="mateIn1">Mate in one</option>
+            <option value="mateIn2">Mate in two</option>
+            <option value="mateIn3">Mate in three</option>
+            <option value="crack">Crack</option>
+            <option value="brilliant">Brilliant</option>
+            <option value="oneKnight">One knight</option>
+            <option value="trapped">Trapped piece</option>
+            <option value="fork">Fork</option>
+            <option value="pin">Pin</option>
+            <option value="discoveredAttack">Discovered attack</option>
+            <option value="defender">Defender</option>
+            <option value="backRank">Back rank</option>
+            <option value="long">Long combination</option>
+            <option value="rookEndgame">Rook endgame</option>
+            <option value="bishopEndgame">Bishop endgame</option>
+            <option value="knightEndgame">Knight endgame</option>
+            <option value="queenEndgame">Queen endgame</option>
+            <option value="pawnEndgame">Pawn endgame</option>
+            <option value="suicide">Suicide</option>
+          </select>
+        </div>
+
+        <p id="status" class="status" role="status" aria-live="polite"></p>
+        <p id="bot-line" class="bot-line"></p>
+
+        <dl id="meta" class="meta">
+          <div><dt>Puzzle</dt><dd id="meta-id">—</dd></div>
+          <div><dt>Rating</dt><dd id="meta-rating">—</dd></div>
+          <div><dt>Themes</dt><dd id="meta-themes">—</dd></div>
+          <div><dt>Played</dt><dd id="meta-plays">—</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="guide" aria-labelledby="guide-heading">
+      <h2 id="guide-heading">How to solve a chess puzzle</h2>
+
+      <p class="guide-lead">
+        Every puzzle in this list is a position that was played in a real game
+        and that the engine of Lichess found a way to win in. Your task is
+        always the same: find the best move, and know what the opponent
+        answers.
+      </p>
+
+      <ol class="steps">
+        <li>
+          <h3>Look for the forcing moves first</h3>
+          <p>
+            Checks, captures and threats come before everything else. A move
+            that forces the opponent to answer can be counted on; a quiet
+            move has to be justified. When nothing forces anything, look for
+            a piece that is attacked, or for a square the opponent has to
+            defend.
+          </p>
+        </li>
+        <li>
+          <h3>Ask what the opponent can answer</h3>
+          <p>
+            A combination only works when it survives the best defence.
+            After your candidate move, ask yourself what the opponent plays
+            if they see your plan. Then ask the same question again after
+            your second move. Most puzzles that look brilliant die in two
+            moves because of one reply that was not counted.
+          </p>
+        </li>
+        <li>
+          <h3>Name the theme</h3>
+          <p>
+            Tactics have names, and knowing the names makes them easier to
+            see:
+          </p>
+          <ul class="themes">
+            <li><strong>Fork</strong> — one move attacks two pieces at once.</li>
+            <li><strong>Pin</strong> — a piece cannot move, because the king stands behind it.</li>
+            <li><strong>Skewer</strong> — the same, with the valuable piece in front.</li>
+            <li><strong>Discovered attack</strong> — moving a piece opens a line behind it.</li>
+            <li><strong>Deflection</strong> — pulling a guard away from the square it guards.</li>
+            <li><strong>Attraction</strong> — pulling the opponent to the square you want.</li>
+            <li><strong>Overload</strong> — one piece is doing too many jobs at once.</li>
+            <li><strong>Interference</strong> — stepping into the way of the opponent.</li>
+            <li><strong>Back rank mate</strong> — the king has nothing in front of it.</li>
+            <li><strong>Trapped piece</strong> — a piece cannot get away.</li>
+          </ul>
+        </li>
+        <li>
+          <h3>Calculate the whole line, not the first move</h3>
+          <p>
+            Most puzzles are two to four moves long. Write the line in your
+            head before you touch a piece: your move, the answer, your move,
+            the answer. If the line runs out, or if the opponent gets a move
+            you did not count, the first move was wrong.
+          </p>
+        </li>
+        <li>
+          <h3>Check the king</h3>
+          <p>
+            Almost every tactic ends with a check or a mate. If you cannot
+            find a checking move, you are probably missing the point of the
+            position. It also helps to see where the opponent's king is
+            standing and which of its squares are covered.
+          </p>
+        </li>
+        <li>
+          <h3>Do not stop at the hanging piece</h3>
+          <p>
+            Material is rarely the point of a puzzle. A pawn that can be
+            taken is often bait, and the piece you want to win with is
+            often the one that is worth more.
+          </p>
+        </li>
+      </ol>
+
+      <h3>When you are stuck</h3>
+      <ul class="checklist">
+        <li>Scan the position for every check you can give.</li>
+        <li>Scan it for every capture you can make.</li>
+        <li>Look for the piece of the opponent that has no guard.</li>
+        <li>Look at the threats of the opponent. Something has to be done.</li>
+        <li>Look for the piece that is in the way of another piece.</li>
+        <li>Try the move that wins a piece with a check.</li>
+      </ul>
+
+      <h2>How this page works</h2>
+      <ul class="how">
+        <li>
+          The puzzles come from the
+          <a href="https://lichess.org/training" rel="noopener noreferrer" target="_blank">public puzzle database of Lichess</a>,
+          which holds millions of them and is free to use.
+        </li>
+        <li>
+          The solution is never sent to the browser. The server keeps it, so
+          the page can say straight away whether a move is the wanted one.
+        </li>
+        <li>
+          The other side is played by Lichess as well: by the
+          <a href="https://tablebase.lichess.org" rel="noopener noreferrer" target="_blank">tablebase</a>
+          when the position has few enough pieces, by the
+          <a href="https://lichess.org" rel="noopener noreferrer" target="_blank">cloud engine</a>
+          when it has already looked at that position, and otherwise by the
+          line that the Lichess engine found when the puzzle was made.
+        </li>
+        <li>
+          A wrong move is reported at once and the board stays where it was,
+          so you can try again. <strong>Hint</strong> tells you the theme and
+          the piece that has to move, and <strong>Give up</strong> shows the
+          whole line.
+        </li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="page-foot">
+    <p>
+      Puzzles and engine moves come from
+      <a href="https://lichess.org" rel="noopener noreferrer" target="_blank">Lichess</a>,
+      which is free and open source.
+    </p>
+  </footer>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

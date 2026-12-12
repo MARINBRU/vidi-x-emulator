@@ -103,6 +103,11 @@ sudo cp "$SCRIPT_DIR"/textshare/{index.html,style.css,app.js} /var/www/html/text
 sudo mkdir -p /var/www/html/htmlstudio
 sudo cp "$SCRIPT_DIR"/htmlstudio/{index.html,style.css,app.js} /var/www/html/htmlstudio/
 
+# Deploy the chess page. The page itself is static, and the moves are
+# handled by the puzzle service that is installed below.
+sudo mkdir -p /var/www/html/chess
+sudo cp "$SCRIPT_DIR"/chess/{index.html,style.css,app.js,chess-rules.js} /var/www/html/chess/
+
 # Publish the sitemap and robots.txt at the site root so every search engine
 # can find the pages, and publish the IndexNow key file that proves ownership.
 sudo cp "$SCRIPT_DIR/dist-seo/sitemap.xml" /var/www/html/sitemap.xml
@@ -169,6 +174,47 @@ EOF
 sudo systemctl daemon-reload
 sudo systemctl enable --now localshare.service
 sudo systemctl restart localshare.service
+
+# 6b. Install and start the chess puzzle service on 127.0.0.1:3081.
+#
+# The service fetches the puzzles from the public database of Lichess and
+# keeps the solution on the server, so that the page can tell the visitor
+# at once whether a move is the wanted one.
+echo "[6/8] Configuring the chess puzzle service (127.0.0.1:3081)..."
+sudo mkdir -p /opt/chess
+sudo cp "$SCRIPT_DIR/chess/server.mjs" /opt/chess/server.mjs
+sudo cp "$SCRIPT_DIR/chess/chess-rules.js" /opt/chess/chess-rules.js
+sudo chown -R www-data:www-data /opt/chess
+sudo chmod 755 /opt/chess/server.mjs
+sudo chmod 644 /opt/chess/chess-rules.js
+
+sudo tee /etc/systemd/system/chess.service > /dev/null << EOF
+[Unit]
+Description=Chess Puzzle Service
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/chess
+Environment=CHESS_HOST=127.0.0.1
+Environment=CHESS_PORT=3081
+ExecStart=${NODE_BIN} /opt/chess/server.mjs
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+sudo systemctl daemon-reload
+sudo systemctl enable --now chess.service
+sudo systemctl restart chess.service
 
 # 7. Configure Nginx for the home page, emulator, LocalShare, and TextShare.
 #

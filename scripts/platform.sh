@@ -87,6 +87,7 @@ vidix_service_name() {
   if [[ "$VIDIX_PLATFORM" == "termux" ]]; then
     case "$name" in
       localshare) echo "vidix-localshare" ;;
+      chess) echo "vidix-chess" ;;
       deploy-hook) echo "vidix-deploy-hook" ;;
       nginx) echo "vidix-nginx" ;;
       *) echo "$name" ;;
