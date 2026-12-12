@@ -152,6 +152,8 @@ The page says at once when a move is wrong, and the board stays where it was so 
 
 The solution of a puzzle never reaches the browser. A small service on the site keeps it, so the answer cannot be read out of the page. That service also plays the other side, and it plays it with the engines of Lichess as well: the [tablebase](https://tablebase.lichess.org) when the position has few enough pieces, the cloud engine of Lichess when it has already looked at that position, and otherwise the line that the Lichess engine found when the puzzle was made. The page says where the move of the opponent came from.
 
+To put the page on the site, run `bash scripts/deploy.sh` on the Raspberry Pi. The script publishes the page, installs the chess service when the machine does not have it yet, and gives the web server the routes for the page. The same goes for the phone: run `bash scripts/deploy.sh` there.
+
 The service listens on `127.0.0.1:3081` and answers under `/chess/api/`. It uses only the modules that come with Node, so it starts on the Raspberry Pi and on the phone with Termux without installing anything. The puzzles that are in hand are kept ready for every kind of puzzle, so the free API of Lichess is asked as seldom as possible.
 
 The rules of chess are in `chess/chess-rules.js`, which both the browser and the service use, so the board in the browser and the answer of the service can never disagree. The tests of that file are the perft counts, the numbers every chess program has to give, so the rules are the rules of chess and not only something that looks like them.
@@ -194,7 +196,7 @@ The script picks the Cloudflare package that matches the processor, so the same 
 bash scripts/deploy.sh
 ```
 
-It fetches the branch, installs the dependencies, builds, publishes the files, restarts the relay, reloads nginx, and tells the search engines about the change. A build takes about twelve seconds on an x86 machine and a little longer on a Pi. `VIDIX_BRANCH` selects the branch, and it defaults to `main`.
+It fetches the branch, installs the dependencies, builds, publishes the files, restarts the relay, reloads nginx, and tells the search engines about the change. A service that the machine does not have yet is installed by it as well, so a page that is added later does not need the setup script again. A build takes about twelve seconds on an x86 machine and a little longer on a Pi. `VIDIX_BRANCH` selects the branch, and it defaults to `main`.
 
 ### Updating it from somewhere else
 

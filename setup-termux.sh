@@ -34,6 +34,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/scripts/platform.sh"
+source "$SCRIPT_DIR/scripts/nginx/render.sh"
 
 if [[ "$VIDIX_PLATFORM" != "termux" ]]; then
   echo "This script only runs in Termux on Android." >&2
@@ -177,10 +178,7 @@ mkdir -p "$PREFIX/var/lib/nginx/scgi"
 # The extra port is left empty here, because the phone already answers on
 # 8080 and that is the port the tunnel is pointed at. The Pi needs the
 # extra lines, because it answers on port 80 as well.
-sed -e "s|__LISTEN_PORT__|$HTTP_PORT|g" \
-    -e "s|__EXTRA_LISTEN__||g" \
-    -e "s|__WEB_ROOT__|$WEB_ROOT|g" \
-    "$SCRIPT_DIR/scripts/nginx/server.conf" > "$NGINX_DIR/vidix-server.conf"
+vidix_render_nginx_server "$HTTP_PORT" "" "$WEB_ROOT" > "$NGINX_DIR/vidix-server.conf"
 
 cat > "$NGINX_DIR/vidix.conf" << EOF
 # The VIDI X site on Android.
@@ -233,10 +231,10 @@ cp "$SCRIPT_DIR/localshare/index.html" "$APP_DIR/index.html"
 chmod 755 "$APP_DIR/server.mjs"
 
 # The chess service needs its own copy of the server and of the rules.
-mkdir -p "$APP_DIR/chess"
-cp "$SCRIPT_DIR/chess/server.mjs" "$APP_DIR/chess/server.mjs"
-cp "$SCRIPT_DIR/chess/chess-rules.js" "$APP_DIR/chess/chess-rules.js"
-chmod 755 "$APP_DIR/chess/server.mjs"
+mkdir -p "$VIDIX_CHESS_DIR"
+cp "$SCRIPT_DIR/chess/server.mjs" "$VIDIX_CHESS_DIR/server.mjs"
+cp "$SCRIPT_DIR/chess/chess-rules.js" "$VIDIX_CHESS_DIR/chess-rules.js"
+chmod 755 "$VIDIX_CHESS_DIR/server.mjs"
 
 # The supervisor does not watch the service directory for changes. It looks
 # through it now and then, every few seconds, and only when it has found a
@@ -305,7 +303,7 @@ cat > "$SERVICE_DIR/vidix-chess/run" << EOF
 #!$PREFIX/bin/sh
 export CHESS_HOST=127.0.0.1
 export CHESS_PORT=3081
-exec $PREFIX/bin/node $APP_DIR/chess/server.mjs
+exec $PREFIX/bin/node $VIDIX_CHESS_DIR/server.mjs
 EOF
 chmod 700 "$SERVICE_DIR/vidix-chess/run"
 

@@ -13,6 +13,11 @@ echo "============================================================"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/scripts/apt-lock.sh"
 source "$SCRIPT_DIR/scripts/system-clock.sh"
+source "$SCRIPT_DIR/scripts/nginx/render.sh"
+
+# The chess service runs from a directory of its own. The same path is used
+# by the deploy script, so the two never drift apart.
+CHESS_DIR="${VIDIX_CHESS_DIR:-/opt/chess}"
 
 # The branch that gets published. It is a variable so the same script works on
 # a server that follows main and on one that follows a fork.
@@ -181,12 +186,12 @@ sudo systemctl restart localshare.service
 # keeps the solution on the server, so that the page can tell the visitor
 # at once whether a move is the wanted one.
 echo "[6/8] Configuring the chess puzzle service (127.0.0.1:3081)..."
-sudo mkdir -p /opt/chess
-sudo cp "$SCRIPT_DIR/chess/server.mjs" /opt/chess/server.mjs
-sudo cp "$SCRIPT_DIR/chess/chess-rules.js" /opt/chess/chess-rules.js
-sudo chown -R www-data:www-data /opt/chess
-sudo chmod 755 /opt/chess/server.mjs
-sudo chmod 644 /opt/chess/chess-rules.js
+sudo mkdir -p "$CHESS_DIR"
+sudo cp "$SCRIPT_DIR/chess/server.mjs" "$CHESS_DIR/server.mjs"
+sudo cp "$SCRIPT_DIR/chess/chess-rules.js" "$CHESS_DIR/chess-rules.js"
+sudo chown -R www-data:www-data "$CHESS_DIR"
+sudo chmod 755 "$CHESS_DIR/server.mjs"
+sudo chmod 644 "$CHESS_DIR/chess-rules.js"
 
 sudo tee /etc/systemd/system/chess.service > /dev/null << EOF
 [Unit]
@@ -197,10 +202,10 @@ After=network.target
 Type=simple
 User=www-data
 Group=www-data
-WorkingDirectory=/opt/chess
+WorkingDirectory=${CHESS_DIR}
 Environment=CHESS_HOST=127.0.0.1
 Environment=CHESS_PORT=3081
-ExecStart=${NODE_BIN} /opt/chess/server.mjs
+ExecStart=${NODE_BIN} ${CHESS_DIR}/server.mjs
 Restart=always
 RestartSec=2
 NoNewPrivileges=true
@@ -230,15 +235,8 @@ sudo systemctl restart chess.service
 # well, the Pi has to answer on 8080 too.
 echo "[7/8] Configuring Nginx..."
 EXTRA_LISTEN=$'    listen 8080;\n    listen [::]:8080;'
-awk -v port=80 -v extra="$EXTRA_LISTEN" -v root=/var/www/html '
-  {
-    line = $0
-    gsub(/__LISTEN_PORT__/, port, line)
-    gsub(/__EXTRA_LISTEN__/, extra, line)
-    gsub(/__WEB_ROOT__/, root, line)
-    print line
-  }
-' "$SCRIPT_DIR/scripts/nginx/server.conf" | sudo tee /etc/nginx/sites-available/default > /dev/null
+vidix_render_nginx_server 80 "$EXTRA_LISTEN" /var/www/html | \
+  sudo tee /etc/nginx/sites-available/default > /dev/null
 
 sudo nginx -t
 sudo systemctl enable --now nginx
