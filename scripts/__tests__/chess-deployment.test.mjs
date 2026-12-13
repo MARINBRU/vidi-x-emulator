@@ -112,6 +112,25 @@ describe('the deploy of the chess page', () => {
     expect(deploy).toContain('vidix_restart_service chess');
   });
 
+  it('gives the service the node of the system, and not the one of a user', () => {
+    // The service runs as the web server user, which cannot reach the
+    // programs of one user. A node that was installed in a home folder
+    // would keep the service from starting.
+    expect(deploy).toContain('NODE_BIN="/usr/bin/node"');
+    expect(setup).toContain('NODE_BIN="/usr/bin/node"');
+    // And the home folder is only hidden when the program does not live
+    // there.
+    expect(deploy).toContain('PROTECT_HOME="ProtectHome=false"');
+    expect(deploy).toContain('/home/*) PROTECT_HOME="ProtectHome=false" ;;');
+  });
+
+  it('says when the service does not answer', () => {
+    // A service that does not start has to be reported where the deploy
+    // happens, with the reason, and not on the page of every visitor.
+    expect(deploy).toContain('http://127.0.0.1:3081/chess/api/health');
+    expect(deploy).toContain('journalctl -u chess.service');
+  });
+
   it('installs the service when the machine does not have it yet', () => {
     // A server that was set up before the chess page existed still has to
     // end up with the service, without the whole setup script again.

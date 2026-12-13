@@ -191,6 +191,14 @@ describe('the deploy of the chess page on a machine that does not have it', () =
     expect(calls).toContain('systemctl restart chess.service');
   });
 
+  it('says when the service does not answer', () => {
+    installFakeCommands();
+    // The stand-in for the machine has no chess service running, so the
+    // deploy has to say so, with the reason.
+    const result = runDeploy();
+    expect(result.stderr).toContain('The chess service does not answer on 127.0.0.1:3081.');
+  });
+
   it('tells the web server about the chess routes', () => {
     installFakeCommands();
     const conf = path.join(workDir, 'nginx-site.conf');

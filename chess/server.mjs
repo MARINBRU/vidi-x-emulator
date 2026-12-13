@@ -182,6 +182,20 @@ const sessions = new Map();
 const requestLog = new Map();
 
 /**
+ * How the last call to Lichess went.
+ *
+ * The health answer of the service says whether the puzzle database can be
+ * reached, so a machine that cannot reach it is told so in one command
+ * instead of by guesswork.
+ */
+const lichessState = {
+  reachable: null,
+  lastChecked: 0,
+  status: 0,
+  error: '',
+};
+
+/**
  * Ask a server for something and give back the answer as it came.
  */
 function fetchJson(url, { timeout = 8000, headers = {} } = {}) {
@@ -219,8 +233,10 @@ function fetchJson(url, { timeout = 8000, headers = {} } = {}) {
           } catch {
             body = null;
           }
+          const ok = response.statusCode >= 200 && response.statusCode < 300;
+          noteLichess(ok, response.statusCode, ok ? '' : `The answer was ${response.statusCode}.`);
           resolve({
-            ok: response.statusCode >= 200 && response.statusCode < 300,
+            ok,
             status: response.statusCode,
             body,
             text,
@@ -231,13 +247,25 @@ function fetchJson(url, { timeout = 8000, headers = {} } = {}) {
 
     request.on('timeout', () => {
       request.destroy();
+      noteLichess(false, 0, 'The request took too long.');
       resolve({ ok: false, status: 0, error: 'The request took too long.' });
     });
     request.on('error', (error) => {
+      noteLichess(false, 0, error.message);
       resolve({ ok: false, status: 0, error: error.message });
     });
     request.end();
   });
+}
+
+/**
+ * Write down how the last call to Lichess went.
+ */
+function noteLichess(reachable, status, error) {
+  lichessState.reachable = reachable;
+  lichessState.status = status;
+  lichessState.error = error;
+  lichessState.lastChecked = Date.now();
 }
 
 /** The address of the visitor, so the service can stay polite to Lichess. */
@@ -803,6 +831,14 @@ export async function handle(request, response) {
       service: 'chess',
       sessions: sessions.size,
       puzzles: [...puzzlePool.values()].reduce((total, pool) => total + pool.length, 0),
+      // Whether the puzzle database of Lichess can be reached. A machine
+      // that cannot reach it has no puzzles to give.
+      lichess: {
+        reachable: lichessState.reachable,
+        status: lichessState.status,
+        error: lichessState.error,
+        lastChecked: lichessState.lastChecked,
+      },
     });
     return;
   }

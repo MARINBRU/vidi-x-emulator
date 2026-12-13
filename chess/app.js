@@ -353,7 +353,24 @@ async function loadPuzzle() {
 
   try {
     const response = await fetch(`${API}/puzzle?${query.toString()}`);
-    const body = await response.json();
+
+    let body = null;
+    try {
+      body = await response.json();
+    } catch {
+      // The web server answered with something that is not the answer of
+      // the service. That is what happens when the service is not running:
+      // the web server answers with an error page of its own.
+      showCover(
+        response.status === 502 || response.status === 503 || response.status === 504
+          ? 'The puzzle service is not running on the server.'
+          : 'The puzzle service answered with something unexpected.',
+        true
+      );
+      setStatus('', '');
+      return;
+    }
+
     if (!response.ok || !body.ok) {
       showCover(body.message || 'The puzzle service did not answer.', true);
       setStatus('', '');
