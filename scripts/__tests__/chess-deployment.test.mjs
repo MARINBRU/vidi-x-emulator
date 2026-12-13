@@ -160,10 +160,17 @@ describe('the deploy of the chess page', () => {
 });
 
 describe('the helper of the platform', () => {
-  it('knows no chess service', () => {
-    // The helper knows the services of the site. The chess page is not
-    // one of them any more.
-    expect(platform).not.toMatch(/chess/i);
+  it('knows no chess service of its own', () => {
+    // The helper knows the services of the site. The chess page is not one
+    // of them any more: nothing starts it and nothing watches over it.
+    expect(platform).not.toMatch(/systemctl (start|enable|restart) .*chess/);
+    expect(platform).not.toMatch(/vidix_restart_service.*chess/);
+  });
+
+  it('knows the name the old chess service had on the phone', () => {
+    // A phone that was set up before still has the service under this
+    // name, and the name is needed to take it off.
+    expect(platform).toMatch(/chess\) echo "vidix-chess" ;;/);
   });
 
   it('can take a service off the machine', () => {
@@ -171,7 +178,9 @@ describe('the helper of the platform', () => {
     // kinds of machine, so it is the one that removes one as well.
     expect(platform).toContain('vidix_remove_service()');
     expect(platform).toContain('sv disable');
+    expect(platform).toContain('sv down');
     expect(platform).toContain('systemctl stop');
+    expect(platform).toContain('systemctl disable');
   });
 });
 

@@ -97,11 +97,16 @@ as_root() {
 # The relay is called localshare.service on Linux and vidix-localshare in
 # Termux, and the web server is nginx on Linux and vidix-nginx in Termux.
 # The callers use the short name, and the mapping happens here.
+#
+# The chess service is not there any more, but the name it had on the phone
+# is still known, so that a phone that was set up before can have it taken
+# off.
 vidix_service_name() {
   local name="$1"
   if [[ "$VIDIX_PLATFORM" == "termux" ]]; then
     case "$name" in
       localshare) echo "vidix-localshare" ;;
+      chess) echo "vidix-chess" ;;
       deploy-hook) echo "vidix-deploy-hook" ;;
       nginx) echo "vidix-nginx" ;;
       *) echo "$name" ;;
@@ -167,7 +172,11 @@ vidix_service_running() {
 #
 # The first argument is the short name of the service, the second is the
 # folder with its files, and the third is the unit file of the service. The
-# unit file is empty on the phone, where there is no systemd.
+# unit file is empty on the phone, where there is no systemd. On the phone
+# the folder of the service of the supervisor is removed as well.
+#
+# It does nothing when the service is not there, so it can be run on every
+# machine without knowing what it has.
 vidix_remove_service() {
   local name="$1"
   local dir="$2"
@@ -178,6 +187,9 @@ vidix_remove_service() {
     runit_name="$(vidix_service_name "$name")"
     sv disable "$runit_name" >/dev/null 2>&1 || true
     sv down "$runit_name" >/dev/null 2>&1 || true
+    if [[ -n "$VIDIX_SERVICE_DIR" && -d "$VIDIX_SERVICE_DIR/$runit_name" ]]; then
+      rm -rf "$VIDIX_SERVICE_DIR/$runit_name"
+    fi
     if [[ -n "$dir" && -e "$dir" ]]; then
       rm -rf "$dir"
     fi

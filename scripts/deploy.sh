@@ -153,10 +153,10 @@ else
   CHESS_UNIT="${VIDIX_CHESS_UNIT:-/etc/systemd/system/chess.service}"
 fi
 
-if [[ -e "$CHESS_DIR" || -e "$CHESS_UNIT" ]]; then
-  echo "[deploy] Taking the chess service off the machine..."
-  vidix_remove_service chess "$CHESS_DIR" "$CHESS_UNIT"
-fi
+# The helper does nothing when the machine has no chess service, so it can
+# be called on every machine.
+echo "[deploy] Taking the chess service off the machine..."
+vidix_remove_service chess "$CHESS_DIR" "$CHESS_UNIT"
 
 # The web server has to know about the pages that were added later,
 # otherwise they are published but never served. The configuration is

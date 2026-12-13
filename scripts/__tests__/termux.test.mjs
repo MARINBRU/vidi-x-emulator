@@ -150,6 +150,53 @@ describe('platform helper', () => {
     });
     expect(result.stdout).toContain('sudo-was-called: echo ran');
   });
+
+  it('knows the name the old chess service had on the phone', () => {
+    const prefix = fakeTermuxPrefix();
+    const result = spawnSync('bash', ['-c', `source ${platform} && vidix_service_name chess`], {
+      encoding: 'utf8',
+      env: { ...process.env, PREFIX: prefix },
+    });
+    // The service is gone, but a phone that was set up before still has it
+    // under this name, and the name is needed to take it off.
+    expect(result.stdout.trim()).toBe('vidix-chess');
+  });
+
+  it('takes the old chess service off the phone', () => {
+    const prefix = fakeTermuxPrefix();
+    const serviceDir = path.join(prefix, 'var', 'service', 'vidix-chess');
+    const filesDir = path.join(prefix, 'var', 'lib', 'vidix', 'chess');
+    fs.mkdirSync(serviceDir, { recursive: true });
+    fs.writeFileSync(path.join(serviceDir, 'run'), '#!/bin/sh\nexec node server.mjs\n');
+    fs.mkdirSync(filesDir, { recursive: true });
+    fs.writeFileSync(path.join(filesDir, 'server.mjs'), '// the old service');
+
+    // A fake sv stands in for the supervisor, so the test can see that the
+    // service is taken out of it. It writes down what it was asked to do,
+    // because the helper does not let its answer through.
+    const fake = tempDir();
+    const fakeSv = path.join(fake, 'sv');
+    const svLog = path.join(fake, 'sv.log');
+    fs.writeFileSync(fakeSv, `#!/bin/sh\necho "sv: $*" >> "${svLog}"\n`);
+    fs.chmodSync(fakeSv, 0o755);
+
+    const result = spawnSync(
+      'bash',
+      ['-c', `source ${platform} && vidix_remove_service chess "${filesDir}" ""`],
+      {
+        encoding: 'utf8',
+        env: { ...process.env, PREFIX: prefix, PATH: fake + path.delimiter + process.env.PATH },
+      }
+    );
+    expect(result.status, result.stderr).toBe(0);
+
+    // The service is out of the supervisor, and nothing of it is left.
+    const calls = fs.readFileSync(svLog, 'utf8');
+    expect(calls).toContain('sv: disable vidix-chess');
+    expect(calls).toContain('sv: down vidix-chess');
+    expect(fs.existsSync(serviceDir)).toBe(false);
+    expect(fs.existsSync(filesDir)).toBe(false);
+  });
 });
 
 describe('Termux setup script', () => {

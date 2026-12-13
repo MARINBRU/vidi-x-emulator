@@ -152,7 +152,7 @@ The page says at once when a move is wrong, and the board stays where it was so 
 
 Everything happens in the browser of the visitor. The page asks Lichess for a puzzle, keeps the line in the memory of the tab, and judges every move with the rules of chess. The site sends the page and nothing else: there is no chess service on the Raspberry Pi or on the phone, no route for one in the web server, and nothing to restart when it stops. The other side is played by Lichess as well: by the [tablebase](https://tablebase.lichess.org) when the position has few enough pieces, by the cloud engine of Lichess when it has already looked at that position, and otherwise by the line that the Lichess engine found when the puzzle was made. The page says where the move of the opponent came from.
 
-To put the page on the site, run `bash scripts/deploy.sh` on the Raspberry Pi. The script publishes the page as plain files and gives the web server the routes for it. The same goes for the phone: run `bash scripts/deploy.sh` there.
+To put the page on the site, run `bash scripts/deploy.sh` on the machine that serves it, the Raspberry Pi or the phone with Termux. The script publishes the page as plain files and gives the web server the routes for it. On the phone the files land in `$PREFIX/var/www/html/chess`, and nginx answers them on port 8080, which is where the tunnel points.
 
 A machine that was set up before still has the chess service, and the web server of it still sends the requests of the page to that service. The deploy takes both away: the service is stopped, disabled and removed, and the configuration of the web server is written again without the route to it.
 
