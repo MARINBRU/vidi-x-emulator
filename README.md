@@ -154,6 +154,8 @@ Everything happens in the browser of the visitor. The page asks Lichess for a pu
 
 To put the page on the site, run `bash scripts/deploy.sh` on the Raspberry Pi. The script publishes the page as plain files and gives the web server the routes for it. The same goes for the phone: run `bash scripts/deploy.sh` there.
 
+A machine that was set up before still has the chess service, and the web server of it still sends the requests of the page to that service. The deploy takes both away: the service is stopped, disabled and removed, and the configuration of the web server is written again without the route to it.
+
 The rules of chess are in `chess/chess-rules.js`, which the browser uses, so the board and the judgement of a move can never disagree. The tests of that file are the perft counts, the numbers every chess program has to give, so the rules are the rules of chess and not only something that looks like them.
 
 The talks with Lichess are in `chess/lichess.js`, and the hints of the themes are in `chess/themes.js`. Both are browser modules that are published next to the page.

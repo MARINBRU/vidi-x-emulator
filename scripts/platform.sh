@@ -158,3 +158,39 @@ vidix_service_running() {
     systemctl is-active --quiet "${name}.service"
   fi
 }
+
+# vidix_remove_service takes a service off the machine.
+#
+# The service is stopped, taken out of the supervisor, and its files are
+# removed. It is used for the services that are not needed any more, so that
+# a machine that was set up before does not keep them running.
+#
+# The first argument is the short name of the service, the second is the
+# folder with its files, and the third is the unit file of the service. The
+# unit file is empty on the phone, where there is no systemd.
+vidix_remove_service() {
+  local name="$1"
+  local dir="$2"
+  local unit="${3:-}"
+
+  if [[ "$VIDIX_PLATFORM" == "termux" ]]; then
+    local runit_name
+    runit_name="$(vidix_service_name "$name")"
+    sv disable "$runit_name" >/dev/null 2>&1 || true
+    sv down "$runit_name" >/dev/null 2>&1 || true
+    if [[ -n "$dir" && -e "$dir" ]]; then
+      rm -rf "$dir"
+    fi
+  else
+    if [[ -n "$unit" && -e "$unit" ]]; then
+      as_root systemctl stop "${name}.service" >/dev/null 2>&1 || true
+      as_root systemctl disable "${name}.service" >/dev/null 2>&1 || true
+      as_root rm -f "$unit"
+      as_root systemctl daemon-reload >/dev/null 2>&1 || true
+      as_root systemctl reset-failed "${name}.service" >/dev/null 2>&1 || true
+    fi
+    if [[ -n "$dir" && -e "$dir" ]]; then
+      as_root rm -rf "$dir"
+    fi
+  fi
+}
