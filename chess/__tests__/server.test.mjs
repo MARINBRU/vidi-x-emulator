@@ -217,6 +217,16 @@ describe('the chess service', () => {
     expect(body.ok).toBe(true);
   });
 
+  it('says whether the puzzle database of Lichess can be reached', async () => {
+    // A machine that cannot reach the puzzle database has no puzzles to
+    // give, and the health answer says so in one command.
+    await newPuzzle();
+    const { body } = await call('/chess/api/health');
+    expect(body.lichess).toBeTruthy();
+    expect(body.lichess.reachable).toBe(true);
+    expect(body.lichess.lastChecked).toBeGreaterThan(0);
+  });
+
   it('gives out a puzzle from the database of Lichess', async () => {
     const puzzle = await newPuzzle();
     expect(puzzle.id).toBe('4LWmj');

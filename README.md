@@ -158,6 +158,20 @@ The service listens on `127.0.0.1:3081` and answers under `/chess/api/`. It uses
 
 The rules of chess are in `chess/chess-rules.js`, which both the browser and the service use, so the board in the browser and the answer of the service can never disagree. The tests of that file are the perft counts, the numbers every chess program has to give, so the rules are the rules of chess and not only something that looks like them.
 
+### When the chess page does not work
+
+The page needs the service that holds the solution of the puzzle, so the service has to be running. Three commands say what is wrong:
+
+```bash
+sudo systemctl status chess.service --no-pager
+sudo journalctl -u chess.service -n 40 --no-pager
+curl -s http://127.0.0.1:3081/chess/api/health
+```
+
+The health answer says that the service is alive, and it also says whether the puzzle database of Lichess can be reached. A machine that cannot reach the database has no puzzles to give, and the page says so.
+
+The deploy script asks the service whether it answers, and prints the journal of the service when it does not. A service that does not start is therefore reported where the site is published, and not on the page of every visitor.
+
 ## Search engines
 
 The site is submitted to the search engines through two channels, and both are set up in the repository.

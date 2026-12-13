@@ -151,7 +151,21 @@ sudo cp "$SCRIPT_DIR/localshare/index.html" /opt/localshare/index.html
 sudo chown -R www-data:www-data /opt/localshare
 sudo chmod 755 /opt/localshare/server.mjs
 
-NODE_BIN="$(command -v node)"
+# The chess service runs as the web server user, and that user cannot reach
+# the programs of one user. The node of the system is used when there is
+# one, so the service does not depend on the account that published the
+# site. A node that was installed in a home folder is a last resort.
+NODE_BIN="/usr/bin/node"
+if [[ ! -x "$NODE_BIN" ]]; then
+  NODE_BIN="$(command -v node)"
+fi
+# The home folder is hidden from the service, so a program that lives there
+# cannot be run. When node was installed there, the home folder has to stay
+# open.
+PROTECT_HOME="ProtectHome=true"
+case "$NODE_BIN" in
+  /home/*) PROTECT_HOME="ProtectHome=false" ;;
+esac
 sudo tee /etc/systemd/system/localshare.service > /dev/null << EOF
 [Unit]
 Description=LocalShare Zero-Storage LAN Signaling Server
@@ -170,7 +184,7 @@ RestartSec=2
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-ProtectHome=true
+${PROTECT_HOME}
 
 [Install]
 WantedBy=multi-user.target
@@ -211,7 +225,7 @@ RestartSec=2
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-ProtectHome=true
+${PROTECT_HOME}
 
 [Install]
 WantedBy=multi-user.target

@@ -182,7 +182,22 @@ else
   # not reachable from the network without the tunnel.
   if [[ ! -f "$VIDIX_CHESS_UNIT" ]]; then
     echo "[deploy] Installing the chess service..."
-    NODE_BIN="$(command -v node)"
+    # The service runs as the web server user, and that user cannot reach
+    # the programs of one user. The node of the system is used when there
+    # is one, so the service does not depend on the account that published
+    # the site. A node that was installed in a home folder is a last
+    # resort.
+    NODE_BIN="/usr/bin/node"
+    if [[ ! -x "$NODE_BIN" ]]; then
+      NODE_BIN="$(command -v node)"
+    fi
+    # The home folder is hidden from the service, so a program that lives
+    # there cannot be run. When node was installed there, the home folder
+    # has to stay open.
+    PROTECT_HOME="ProtectHome=true"
+    case "$NODE_BIN" in
+      /home/*) PROTECT_HOME="ProtectHome=false" ;;
+    esac
     as_root tee "$VIDIX_CHESS_UNIT" > /dev/null << EOF
 [Unit]
 Description=Chess Puzzle Service
@@ -201,7 +216,7 @@ RestartSec=2
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-ProtectHome=true
+${PROTECT_HOME}
 
 [Install]
 WantedBy=multi-user.target
@@ -211,6 +226,17 @@ EOF
   fi
 fi
 vidix_restart_service chess || echo "[deploy] Could not restart the chess service." >&2
+
+# The service is asked whether it answers. A service that does not start is
+# reported here, with the reason, instead of on the page of every visitor.
+if [[ "$VIDIX_PLATFORM" != "termux" ]]; then
+  sleep 1
+  if ! curl -fsS --max-time 5 "http://127.0.0.1:3081/chess/api/health" >/dev/null 2>&1; then
+    echo "[deploy] The chess service does not answer on 127.0.0.1:3081." >&2
+    echo "[deploy] The journal of the service says why:" >&2
+    as_root journalctl -u chess.service -n 20 --no-pager >&2 || true
+  fi
+fi
 
 # The web server has to know about the chess page, otherwise the page is
 # published but never served. The configuration is written from the
