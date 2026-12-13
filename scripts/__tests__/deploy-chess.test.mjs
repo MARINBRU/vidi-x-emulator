@@ -237,9 +237,11 @@ describe('the deploy of the chess page on a machine that does not have it', () =
 
     const text = fs.readFileSync(conf, 'utf8');
     expect(text).toContain('location /chess/');
-    // The route to the service is gone.
-    expect(text).not.toContain('/chess/api');
+    // The route to the service is gone, and the requests for it are
+    // refused instead of being passed on.
     expect(text).not.toContain('3081');
+    expect(text).not.toMatch(/proxy_pass[^;]*chess/);
+    expect(text).toMatch(/location \/chess\/api\/ \{\s*return 404;/);
   });
 
   it('tells the web server about the chess routes', () => {
@@ -252,8 +254,8 @@ describe('the deploy of the chess page on a machine that does not have it', () =
     const text = fs.readFileSync(conf, 'utf8');
     expect(text).toContain('location /chess/');
     // The page is static, so nothing is passed on to a service.
-    expect(text).not.toContain('/chess/api');
     expect(text).not.toContain('3081');
+    expect(text).not.toMatch(/proxy_pass[^;]*chess/);
     // The port and the web root of the machine are kept as they were.
     expect(text).toContain('listen 80 default_server;');
     expect(text).toContain('listen 8080;');
