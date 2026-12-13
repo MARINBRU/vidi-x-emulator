@@ -262,6 +262,24 @@ describe('the deploy of the chess page on a machine that does not have it', () =
     expect(text).toContain('root /var/www/html;');
   });
 
+  it('writes the configuration again when the template has changed', () => {
+    installFakeCommands();
+    const conf = path.join(workDir, 'nginx-site.conf');
+    fs.writeFileSync(conf, oldWebServerConfiguration());
+
+    runDeploy();
+    const after = fs.readFileSync(conf, 'utf8');
+    expect(after).toContain('vidix-config-version:');
+
+    // A machine whose configuration was written from an older template gets
+    // the new one, so that a change of the template reaches the machine.
+    fs.writeFileSync(conf, after.replace(/vidix-config-version: [0-9]+/, 'vidix-config-version: 1'));
+    runDeploy();
+    const rewritten = fs.readFileSync(conf, 'utf8');
+    expect(rewritten).not.toContain('vidix-config-version: 1');
+    expect(rewritten).toContain('vidix-config-version:');
+  });
+
   it('keeps the old configuration when the web server refuses the new one', () => {
     installFakeCommands({ nginxFails: true });
     const conf = path.join(workDir, 'nginx-site.conf');

@@ -160,6 +160,8 @@ The rules of chess are in `chess/chess-rules.js`, which the browser uses, so the
 
 The talks with Lichess are in `chess/lichess.js`, and the hints of the themes are in `chess/themes.js`. Both are browser modules that are published next to the page.
 
+The files of the page are sent with `Cache-Control: no-store`, so a visitor never keeps an old copy of one of them. The page is made of modules that are loaded by the browser, and a visitor that had an old copy of one of them would run a page that is half old and half new.
+
 ### When the chess page does not work
 
 The page needs a connection to the internet, because the puzzles and the moves of the opponent come from Lichess. When there is no connection, the page says so and offers to try again.
