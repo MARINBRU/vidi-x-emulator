@@ -164,41 +164,44 @@ as_root chmod 644 "$VIDIX_CHESS_DIR/chess-rules.js"
 if [[ "$VIDIX_PLATFORM" == "termux" ]]; then
   # The phone runs the services with runit, so the service is a small script
   # in the folder of the runit supervisor.
-  if [[ ! -f "$VIDIX_SERVICE_DIR/vidix-chess/run" ]]; then
-    echo "[deploy] Installing the chess service for the phone..."
-    as_root mkdir -p "$VIDIX_SERVICE_DIR/vidix-chess"
-    as_root tee "$VIDIX_SERVICE_DIR/vidix-chess/run" > /dev/null << EOF
+  run_file="$(mktemp)"
+  cat > "$run_file" << EOF
 #!$PREFIX/bin/sh
 export CHESS_HOST=127.0.0.1
 export CHESS_PORT=3081
 exec $PREFIX/bin/node $VIDIX_CHESS_DIR/server.mjs
 EOF
+  if [[ ! -f "$VIDIX_SERVICE_DIR/vidix-chess/run" ]] || ! cmp -s "$run_file" "$VIDIX_SERVICE_DIR/vidix-chess/run"; then
+    echo "[deploy] Writing the service of the chess page for the phone..."
+    as_root mkdir -p "$VIDIX_SERVICE_DIR/vidix-chess"
+    as_root cp "$run_file" "$VIDIX_SERVICE_DIR/vidix-chess/run"
     as_root chmod 700 "$VIDIX_SERVICE_DIR/vidix-chess/run"
     sv-enable vidix-chess || true
   fi
+  rm -f "$run_file"
 else
   # The Raspberry Pi runs the services with systemd, so the service is a
   # unit of its own. It listens on the loopback interface only, so it is
   # not reachable from the network without the tunnel.
-  if [[ ! -f "$VIDIX_CHESS_UNIT" ]]; then
-    echo "[deploy] Installing the chess service..."
-    # The service runs as the web server user, and that user cannot reach
-    # the programs of one user. The node of the system is used when there
-    # is one, so the service does not depend on the account that published
-    # the site. A node that was installed in a home folder is a last
-    # resort.
-    NODE_BIN="/usr/bin/node"
-    if [[ ! -x "$NODE_BIN" ]]; then
-      NODE_BIN="$(command -v node)"
-    fi
-    # The home folder is hidden from the service, so a program that lives
-    # there cannot be run. When node was installed there, the home folder
-    # has to stay open.
-    PROTECT_HOME="ProtectHome=true"
-    case "$NODE_BIN" in
-      /home/*) PROTECT_HOME="ProtectHome=false" ;;
-    esac
-    as_root tee "$VIDIX_CHESS_UNIT" > /dev/null << EOF
+  #
+  # The service runs as the web server user, and that user cannot reach
+  # the programs of one user. The node of the system is used when there is
+  # one, so the service does not depend on the account that published the
+  # site. A node that was installed in a home folder is a last resort.
+  NODE_BIN="/usr/bin/node"
+  if [[ ! -x "$NODE_BIN" ]]; then
+    NODE_BIN="$(command -v node)"
+  fi
+  # The home folder is hidden from the service, so a program that lives
+  # there cannot be run. When node was installed there, the home folder
+  # has to stay open.
+  PROTECT_HOME="ProtectHome=true"
+  case "$NODE_BIN" in
+    /home/*) PROTECT_HOME="ProtectHome=false" ;;
+  esac
+
+  unit_file="$(mktemp)"
+  cat > "$unit_file" << EOF
 [Unit]
 Description=Chess Puzzle Service
 After=network.target
@@ -221,9 +224,18 @@ ${PROTECT_HOME}
 [Install]
 WantedBy=multi-user.target
 EOF
+
+  # The unit is written when it is not there, and also when it is not the
+  # one this script writes. A unit that is out of date is often why the
+  # service does not start, and it has to be put right without asking
+  # anybody to go and look for it.
+  if [[ ! -f "$VIDIX_CHESS_UNIT" ]] || ! cmp -s "$unit_file" "$VIDIX_CHESS_UNIT"; then
+    echo "[deploy] Writing the unit of the chess service..."
+    as_root cp "$unit_file" "$VIDIX_CHESS_UNIT"
     as_root systemctl daemon-reload
     as_root systemctl enable chess.service
   fi
+  rm -f "$unit_file"
 fi
 vidix_restart_service chess || echo "[deploy] Could not restart the chess service." >&2
 
