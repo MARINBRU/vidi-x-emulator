@@ -92,8 +92,14 @@ describe('the web server and the chess page', () => {
   it('does not send any request to a chess service', () => {
     // The browser asks Lichess itself, so the web server has nothing to
     // pass on.
-    expect(nginx).not.toContain('/chess/api');
     expect(nginx).not.toContain('3081');
+    expect(nginx).not.toMatch(/proxy_pass[^;]*chess/);
+  });
+
+  it('refuses the requests of the old chess API', () => {
+    // The site holds no chess API, so a request for one is refused
+    // instead of being answered with the page.
+    expect(nginx).toMatch(/location \/chess\/api\/ \{\s*return 404;/);
   });
 
   it('does not send the rest of the site anywhere but the relay', () => {
