@@ -161,16 +161,40 @@ vidix_remove_service chess "$CHESS_DIR" "$CHESS_UNIT"
 # The web server has to know about the pages that were added later,
 # otherwise they are published but never served. The configuration is
 # written from the template, so it is refreshed when the one on the machine
-# does not have the routes yet. The port and the web root are taken from the
-# file that is on the machine, so that nothing else about it changes.
+# is out of date. The port and the web root are taken from the file that is
+# on the machine, so that nothing else about it changes.
+#
+# The template carries a version, and the file on the machine carries the
+# one it was written with. When the two differ, the file is written again,
+# so that a change of the template reaches the machine on this deploy and
+# not on the one after the next change.
 #
 # A machine that still sends the requests of the chess page to a service
 # gets the new configuration as well, so that the service is not needed any
 # more from the outside either.
 NGINX_SITE_CONF="$VIDIX_NGINX_SITE_CONF"
+NGINX_TEMPLATE="$REPO_DIR/scripts/nginx/server.conf"
 
-if [[ -f "$NGINX_SITE_CONF" ]] && { ! grep -q 'location /chess/' "$NGINX_SITE_CONF" || grep -q '/chess/api' "$NGINX_SITE_CONF"; }; then
-  echo "[deploy] Adding the routes of the chess page to the web server..."
+# The version a configuration file carries, or nothing when it carries none.
+nginx_config_version() {
+  grep -m1 -o 'vidix-config-version: [0-9]\+' "$1" 2>/dev/null | grep -o '[0-9]\+' || true
+}
+
+write_new_nginx_config=0
+if [[ -f "$NGINX_SITE_CONF" ]]; then
+  if ! grep -q 'location /chess/' "$NGINX_SITE_CONF" || grep -q '/chess/api' "$NGINX_SITE_CONF"; then
+    write_new_nginx_config=1
+  fi
+  template_version="$(nginx_config_version "$NGINX_TEMPLATE")"
+  machine_version="$(nginx_config_version "$NGINX_SITE_CONF")"
+  if [[ -n "$template_version" && "$machine_version" != "$template_version" ]]; then
+    # The configuration on the machine was written from an older template.
+    write_new_nginx_config=1
+  fi
+fi
+
+if [[ "$write_new_nginx_config" -eq 1 ]]; then
+  echo "[deploy] Writing the configuration of the web server..."
   listen_port="$(sed -n 's/^[[:space:]]*listen[[:space:]]\{1,\}\([0-9]\{1,\}\)[[:space:]]*default_server;.*/\1/p' "$NGINX_SITE_CONF" | head -1)"
   web_root="$(sed -n 's/^[[:space:]]*root[[:space:]]\{1,\}\([^;]*\);.*/\1/p' "$NGINX_SITE_CONF" | head -1)"
   # The lines that listen on a port besides the main one, such as the port

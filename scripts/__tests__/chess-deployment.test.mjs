@@ -89,6 +89,13 @@ describe('the web server and the chess page', () => {
     expect(nginx).toMatch(/location \/chess\/ \{[\s\S]*?try_files \$uri \$uri\/ \/chess\/index\.html;/);
   });
 
+  it('does not let a visitor keep an old copy of the files of the page', () => {
+    // The files of the page are replaced when the site is published. A
+    // visitor that kept an old one would run a page that is half old and
+    // half new, so nothing is kept.
+    expect(nginx).toMatch(/location \/chess\/ \{[\s\S]*?Cache-Control "no-store"/);
+  });
+
   it('does not send any request to a chess service', () => {
     // The browser asks Lichess itself, so the web server has nothing to
     // pass on.
@@ -145,6 +152,9 @@ describe('the deploy of the chess page', () => {
   it('tells the web server about the chess routes', () => {
     // Without the routes the page is published but never served.
     expect(deploy).toContain("location /chess/' \"$NGINX_SITE_CONF\"");
+    // And the configuration of the web server is written again when the
+    // template has changed, so that the change reaches the machine.
+    expect(deploy).toContain('vidix-config-version');
     expect(deploy).toContain('vidix_render_nginx_server');
     // The old configuration is put back when the web server refuses the
     // new one, so a mistake cannot take the whole site down.
