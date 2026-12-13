@@ -63,22 +63,46 @@
             <option value="mateIn1">Mate in one</option>
             <option value="mateIn2">Mate in two</option>
             <option value="mateIn3">Mate in three</option>
-            <option value="crack">Crack</option>
-            <option value="brilliant">Brilliant</option>
-            <option value="oneKnight">One knight</option>
-            <option value="trapped">Trapped piece</option>
             <option value="fork">Fork</option>
             <option value="pin">Pin</option>
+            <option value="skewer">Skewer</option>
             <option value="discoveredAttack">Discovered attack</option>
-            <option value="defender">Defender</option>
-            <option value="backRank">Back rank</option>
+            <option value="doubleCheck">Double check</option>
+            <option value="deflection">Deflection</option>
+            <option value="attraction">Attraction</option>
+            <option value="interference">Interference</option>
+            <option value="clearance">Clearance</option>
+            <option value="backRankMate">Back rank mate</option>
+            <option value="epauletteMate">Epaulette mate</option>
+            <option value="cornerMate">Corner mate</option>
+            <option value="smotheredMate">Smothered mate</option>
+            <option value="attackingF2F7">Attacking f2 and f7</option>
+            <option value="exposedKing">Exposed king</option>
+            <option value="trappedPiece">Trapped piece</option>
+            <option value="hangingPiece">Hanging piece</option>
+            <option value="capturingDefender">Capturing the defender</option>
+            <option value="sacrifice">Sacrifice</option>
+            <option value="quietMove">Quiet move</option>
+            <option value="oneMove">One move</option>
             <option value="long">Long combination</option>
+            <option value="veryLong">Very long combination</option>
             <option value="rookEndgame">Rook endgame</option>
             <option value="bishopEndgame">Bishop endgame</option>
             <option value="knightEndgame">Knight endgame</option>
             <option value="queenEndgame">Queen endgame</option>
             <option value="pawnEndgame">Pawn endgame</option>
-            <option value="suicide">Suicide</option>
+            <option value="endgame">Endgame</option>
+            <option value="opening">Opening</option>
+            <option value="enPassant">En passant</option>
+            <option value="promotion">Promotion</option>
+            <option value="underPromotion">Underpromotion</option>
+            <option value="castling">Castling</option>
+            <option value="xRayAttack">X-ray attack</option>
+            <option value="advancedPawn">Advanced pawn</option>
+            <option value="collinearMove">Collinear move</option>
+            <option value="defensiveMove">Defensive move</option>
+            <option value="crushing">Crushing</option>
+            <option value="zugzwang">Zugzwang</option>
           </select>
         </div>
 
@@ -190,8 +214,10 @@
           which holds millions of them and is free to use.
         </li>
         <li>
-          The solution is never sent to the browser. The server keeps it, so
-          the page can say straight away whether a move is the wanted one.
+          Everything happens in your browser. The page asks Lichess for a
+          puzzle, keeps the line in memory, and judges every move you make
+          with the rules of chess. The site itself only sends the page, so
+          there is no chess service to run and nothing to keep up to date.
         </li>
         <li>
           The other side is played by Lichess as well: by the
@@ -206,6 +232,11 @@
           so you can try again. <strong>Hint</strong> tells you the theme and
           the piece that has to move, and <strong>Give up</strong> shows the
           whole line.
+        </li>
+        <li>
+          The page needs a connection to the internet, because the puzzles
+          and the moves of the opponent come from Lichess. When there is no
+          connection, the page says so and offers to try again.
         </li>
       </ul>
     </section>

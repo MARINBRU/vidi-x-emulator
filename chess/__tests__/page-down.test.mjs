@@ -5,12 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
 
 /**
- * The tests of the page when the service of the site is not answering.
+ * The tests of the page when Lichess cannot be reached.
  *
- * The service of the site is what holds the solution of the puzzle, so the
- * page cannot work without it. When the web server cannot reach it, it
- * answers with an error page of its own, and the page has to say so
- * plainly instead of showing an empty board.
+ * The puzzles come from the internet, so the page needs a connection to
+ * it. When there is none, the page has to say so plainly instead of
+ * showing an empty board.
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -22,14 +21,10 @@ global.window = dom.window;
 global.document = dom.window.document;
 global.HTMLElement = dom.window.HTMLElement;
 
-// This is what the web server answers when the service is not running.
-global.fetch = async () => ({
-  ok: false,
-  status: 502,
-  json: async () => {
-    throw new SyntaxError('Unexpected token < in JSON at position 0');
-  },
-});
+// This is what the browser answers when there is no connection.
+global.fetch = async () => {
+  throw new Error('The network is not there.');
+};
 
 await import('../app.js');
 
@@ -42,14 +37,15 @@ async function waitFor(check, tries = 100) {
   throw new Error('The page did not get there in time.');
 }
 
-describe('the page when the puzzle service is not running', () => {
-  it('says that the service is not running on the server', async () => {
+describe('the page when Lichess cannot be reached', () => {
+  it('says that the puzzle database could not be reached', async () => {
     const cover = document.getElementById('board-cover');
     const text = document.getElementById('cover-text');
-    await waitFor(() => /not running/i.test(text.textContent));
-    expect(text.textContent).toContain('The puzzle service is not running on the server.');
-    // The cover is shown, so the visitor knows that the board is empty
-    // because there is no puzzle, and not because the page is broken.
+    await waitFor(() => /could not be reached/i.test(text.textContent));
+    expect(text.textContent).toContain('The puzzle database of Lichess could not be reached.');
+    // The visitor is told that the page needs the internet, and that the
+    // board is empty because there is no puzzle.
+    expect(text.textContent).toContain('The page needs a connection to the internet.');
     expect(cover.hidden).toBe(false);
     // And the visitor can try again.
     expect(document.getElementById('cover-button').hidden).toBe(false);

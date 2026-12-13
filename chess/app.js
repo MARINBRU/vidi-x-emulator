@@ -1,23 +1,26 @@
 /**
  * The chess puzzle page.
  *
- * The page asks the service of the site for a puzzle, draws it, and sends
- * every move the visitor makes back to that service. The service is what
- * says whether the move is the wanted one, so the answer does not depend on
- * anything that is in the browser.
+ * The page asks Lichess for a puzzle, draws it, and judges every move the
+ * visitor makes with the rules of chess. Nothing has to run on the site:
+ * the browser talks to Lichess itself, so the site only sends the page.
  */
 import {
   applyMove,
+  describeMove,
   generateLegalMoves,
   isCheck,
   kingSquare,
+  moveToSan,
+  moveToUci,
   parseFen,
+  squareIndex,
   squareName,
   WHITE,
 } from './chess-rules.js';
+import { fetchPuzzle, opponentMove } from './lichess.js';
+import { THEME_HINTS } from './themes.js';
 
-// The service of the site lives under the same path as this page.
-const API = '/chess/api';
 
 /** The pieces, as the symbols that are printed on a board. */
 const GLYPHS = {
@@ -63,8 +66,10 @@ const metaPlays = document.getElementById('meta-plays');
 
 const state = {
   puzzle: null,
-  session: null,
   position: null,
+  // The position the puzzle started from. The line of the puzzle is played
+  // out from here, so it can be written down in full.
+  start: null,
   orientation: 'white',
   selected: -1,
   targets: new Map(),
@@ -73,6 +78,10 @@ const state = {
   busy: false,
   finished: false,
   dragged: null,
+  // The line of the puzzle, and the place in it. The place is the number of
+  // the move that is wanted next.
+  solution: [],
+  nextSolver: 0,
 };
 
 /** The square that sits in a row and a column of the board as it is shown. */
@@ -194,7 +203,31 @@ function clearSelection() {
 }
 
 /**
- * Play a move and tell the service about it.
+ * The name of the piece that makes a move, in words.
+ */
+function pieceWord(uci) {
+  const names = { P: 'pawn', N: 'knight', B: 'bishop', R: 'rook', Q: 'queen', K: 'king' };
+  const from = squareIndex(uci.slice(0, 2));
+  const piece = state.position.board[from];
+  return names[String(piece || '').toUpperCase()] || 'piece';
+}
+
+/**
+ * What is said about a move that is not the wanted one.
+ *
+ * The theme of the puzzle and the piece that has to move are given away,
+ * because a visitor that is stuck is helped by them. Nothing more is said:
+ * the square the piece has to go to is left to the visitor.
+ */
+function wrongMoveMessage(expected) {
+  const themes = (state.puzzle && state.puzzle.themes) || [];
+  const theme = themes.find((name) => THEME_HINTS[name]);
+  const hint = theme ? THEME_HINTS[theme] : '';
+  return `Wrong move. ${hint} The move that is wanted starts with your ${pieceWord(expected)}.`.trim();
+}
+
+/**
+ * Play a move and say whether it was the wanted one.
  */
 async function playMove(from, to, promotion = '') {
   if (state.busy || state.finished) return;
@@ -207,69 +240,68 @@ async function playMove(from, to, promotion = '') {
     return;
   }
 
-  const uci = squareName(from) + squareName(to) + (promotion || '');
+  const uci = moveToUci(move);
+  const expected = state.solution[state.nextSolver];
+
   state.busy = true;
   setStatus('Checking the move…', 'busy');
   setBotLine('');
 
-  let answer;
-  try {
-    const response = await fetch(`${API}/move`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ session: state.session, move: uci }),
-    });
-    answer = await response.json();
-    if (!response.ok) {
-      setStatus(answer.message || 'The service did not answer.', 'bad');
-      state.busy = false;
-      return;
-    }
-  } catch {
-    setStatus('The service could not be reached. Please try again.', 'bad');
+  if (expected && uci !== expected) {
+    // The move is not the one the puzzle wants. The board stays where it
+    // was, so the move can be tried again.
     state.busy = false;
-    return;
-  }
-
-  state.busy = false;
-  state.selected = -1;
-  state.targets = new Map();
-
-  if (answer.result === 'illegal' || answer.result === 'wrong') {
-    setStatus(answer.message, 'bad');
+    state.selected = -1;
+    state.targets = new Map();
+    setStatus(wrongMoveMessage(expected), 'bad');
     shake(from);
     render();
     return;
   }
 
-  // The move was the wanted one. The board first shows the move of the
-  // visitor, and the answer of the opponent comes a moment later.
-  state.position = applyMove(state.position, uci);
+  // The move is the one the puzzle wants. The board shows it at once, and
+  // the other side answers a moment later.
+  const legal = generateLegalMoves(state.position);
+  const san = moveToSan(state.position, move, legal);
+  state.position = applyMove(state.position, move);
+  state.nextSolver += 1;
+  state.selected = -1;
+  state.targets = new Map();
   state.lastMove = { from, to };
   render();
 
-  if (answer.bot) {
-    setBotLine('The opponent is thinking…', 'busy');
-    await wait(320);
-    state.position = parseFen(answer.fen);
-    state.botMove = answer.bot;
-    setBotLine(
-      `The opponent answers ${answer.bot.san || answer.bot.move} — ${answer.bot.sourceLabel}.`
-    );
-  } else {
-    state.position = parseFen(answer.fen);
-  }
-
-  if (answer.result === 'solved') {
+  if (!expected || state.nextSolver >= state.solution.length) {
+    state.busy = false;
     state.finished = true;
-    setStatus(`${answer.message} Try another one.`, 'good');
+    setStatus('That is the puzzle solved. Try another one.', 'good');
     setBotLine(
-      `Themes: ${(answer.themes || []).join(', ') || 'none named'}. Rating ${answer.rating}.`
+      `Themes: ${(state.puzzle.themes || []).join(', ') || 'none named'}. Rating ${state.puzzle.rating}.`
     );
-  } else {
-    setStatus('Correct.', 'good');
+    render();
+    updateMeta();
+    return;
   }
 
+  setBotLine('The opponent is thinking…', 'busy');
+  await wait(320);
+
+  const reply = await opponentMove(state.position, state.solution, state.nextSolver);
+  state.nextSolver = reply.nextSolver;
+
+  if (reply.choice) {
+    state.position = applyMove(state.position, reply.choice.move);
+    state.botMove = reply.choice;
+    state.lastMove = {
+      from: squareIndex(reply.choice.move.slice(0, 2)),
+      to: squareIndex(reply.choice.move.slice(2, 4)),
+    };
+    setBotLine(
+      `The opponent answers ${reply.choice.san || reply.choice.move} — ${reply.choice.sourceLabel}.`
+    );
+  }
+
+  state.busy = false;
+  setStatus(`Correct. ${san}.`, 'good');
   render();
   updateMeta();
 }
@@ -334,7 +366,7 @@ function updateMeta() {
     puzzle.plays == null ? '—' : `${puzzle.plays.toLocaleString('en-US')} times`;
 }
 
-/** Ask the service for a new puzzle. */
+/** Ask Lichess for a new puzzle. */
 async function loadPuzzle() {
   if (state.busy) return;
   state.busy = true;
@@ -346,41 +378,18 @@ async function loadPuzzle() {
   setStatus('Looking for a puzzle…', 'busy');
   setBotLine('');
 
-  const query = new URLSearchParams({
-    difficulty: difficultySelect.value,
-  });
-  if (themeSelect.value) query.set('theme', themeSelect.value);
-
   try {
-    const response = await fetch(`${API}/puzzle?${query.toString()}`);
+    const puzzle = await fetchPuzzle({
+      difficulty: difficultySelect.value,
+      theme: themeSelect.value || '',
+    });
 
-    let body = null;
-    try {
-      body = await response.json();
-    } catch {
-      // The web server answered with something that is not the answer of
-      // the service. That is what happens when the service is not running:
-      // the web server answers with an error page of its own.
-      showCover(
-        response.status === 502 || response.status === 503 || response.status === 504
-          ? 'The puzzle service is not running on the server.'
-          : 'The puzzle service answered with something unexpected.',
-        true
-      );
-      setStatus('', '');
-      return;
-    }
-
-    if (!response.ok || !body.ok) {
-      showCover(body.message || 'The puzzle service did not answer.', true);
-      setStatus('', '');
-      return;
-    }
-
-    state.puzzle = body;
-    state.session = body.session;
-    state.position = parseFen(body.fen);
-    state.orientation = body.side === 'black' ? 'black' : 'white';
+    state.puzzle = puzzle;
+    state.solution = puzzle.solution.slice();
+    state.nextSolver = 0;
+    state.position = parseFen(puzzle.fen);
+    state.start = state.position;
+    state.orientation = puzzle.side === 'black' ? 'black' : 'white';
     state.selected = -1;
     state.targets = new Map();
     state.lastMove = null;
@@ -390,11 +399,16 @@ async function loadPuzzle() {
     updateMeta();
     render();
     setStatus(
-      `You play ${body.side === 'black' ? 'Black' : 'White'}. Find the best move.`,
+      `You play ${puzzle.side === 'black' ? 'Black' : 'White'}. Find the best move.`,
       ''
     );
-  } catch {
-    showCover('The puzzle service could not be reached.', true);
+  } catch (error) {
+    // The puzzle comes from the internet, so the page needs a connection to
+    // it. When there is none, the visitor is told so plainly.
+    showCover(
+      `${error && error.message ? error.message : 'The puzzle could not be fetched.'} The page needs a connection to the internet.`,
+      true
+    );
     setStatus('', '');
   } finally {
     state.busy = false;
@@ -404,60 +418,64 @@ async function loadPuzzle() {
   }
 }
 
-/** Ask the service for a hint. */
-async function askForHint() {
-  if (!state.session || state.busy || state.finished) return;
+/** The hint for a puzzle that is not solved yet. */
+function askForHint() {
+  if (!state.puzzle || state.busy || state.finished) return;
   state.busy = true;
   setStatus('Looking for a hint…', 'busy');
-  try {
-    const response = await fetch(`${API}/hint`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ session: state.session }),
-    });
-    const body = await response.json();
-    if (!response.ok || !body.ok) {
-      setStatus(body.message || 'No hint could be found.', 'bad');
-      return;
-    }
-    setStatus(body.hint, '');
-  } catch {
-    setStatus('The service could not be reached.', 'bad');
-  } finally {
-    state.busy = false;
+
+  const themes = state.puzzle.themes || [];
+  const lines = [];
+  for (const theme of themes) {
+    if (THEME_HINTS[theme]) lines.push(THEME_HINTS[theme]);
   }
+  if (lines.length === 0) {
+    lines.push('Look for the move that gives check or takes a piece first.');
+  }
+
+  const expected = state.solution[state.nextSolver];
+  const hint = lines.slice(0, 3).join(' ');
+  setStatus(
+    expected
+      ? `${hint} The piece that has to move is your ${pieceWord(expected)}.`
+      : hint,
+    ''
+  );
+  state.busy = false;
 }
 
-/** Ask the service for the whole line. */
-async function giveUp() {
-  if (!state.session || state.busy || state.finished) return;
+/** Show the whole line of the puzzle. */
+function giveUp() {
+  if (!state.puzzle || state.busy || state.finished) return;
   state.busy = true;
   setStatus('Looking for the line…', 'busy');
-  try {
-    const response = await fetch(`${API}/reveal`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ session: state.session }),
-    });
-    const body = await response.json();
-    if (!response.ok || !body.ok) {
-      setStatus(body.message || 'The line could not be found.', 'bad');
-      return;
-    }
-    state.finished = true;
-    const line = body.solution
-      .map((uci) => {
-        const from = uci.slice(0, 2);
-        const to = uci.slice(2, 4);
-        return `${from}–${to}`;
-      })
-      .join(', ');
-    setStatus(`The line of the puzzle: ${line}.`, 'bad');
-  } catch {
-    setStatus('The service could not be reached.', 'bad');
-  } finally {
-    state.busy = false;
+
+  state.finished = true;
+  setStatus(
+    `The line of the puzzle: ${lineOfThePuzzle()}. You play the first of every pair.`,
+    'bad'
+  );
+  state.busy = false;
+}
+
+/**
+ * The line of the puzzle, written the way a game is written down.
+ *
+ * The line is played out from the start of the puzzle, so the moves that
+ * were already made are written down as well.
+ */
+function lineOfThePuzzle() {
+  let position = state.start || state.position;
+  const moves = [];
+
+  for (const uci of state.solution) {
+    const move = describeMove(position, uci);
+    if (!move) break;
+    moves.push(moveToSan(position, move));
+    position = applyMove(position, move);
   }
+
+  return moves.join(', ');
 }
 
 /* ---------- The events of the page ---------- */

@@ -18,7 +18,6 @@ source "$SCRIPT_DIR/platform.sh"
 
 LOG_FILE="${VIDIX_WATCHDOG_LOG:-$VIDIX_LOG_DIR/vidix-watchdog.log}"
 RELAY_URL="${VIDIX_WATCHDOG_RELAY_URL:-http://127.0.0.1:3080/health}"
-CHESS_URL="${VIDIX_WATCHDOG_CHESS_URL:-http://127.0.0.1:3081/chess/api/health}"
 SITE_URL="${VIDIX_WATCHDOG_SITE_URL:-http://127.0.0.1:$VIDIX_HTTP_PORT/}"
 
 # Only one copy of the watchdog runs at a time.
@@ -111,15 +110,6 @@ if curl -fsS --max-time 10 "$RELAY_URL" >/dev/null 2>&1; then
 else
   log "The relay is not answering. Restarting it."
   vidix_restart_service localshare 2>/dev/null || log "Could not restart the relay."
-fi
-
-# The chess service brings the puzzles. If it stopped answering, it is
-# restarted.
-if curl -fsS --max-time 10 "$CHESS_URL" >/dev/null 2>&1; then
-  log "The chess service is answering."
-else
-  log "The chess service is not answering. Restarting it."
-  vidix_restart_service chess 2>/dev/null || log "Could not restart the chess service."
 fi
 
 # The web server has to answer as well.
