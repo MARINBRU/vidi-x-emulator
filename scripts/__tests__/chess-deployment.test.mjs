@@ -38,9 +38,19 @@ describe('the chess page on the Raspberry Pi', () => {
   it('runs no service of its own', () => {
     // There is no chess service on the machine any more, so nothing may
     // put one there or wait for one.
-    expect(setup).not.toMatch(/chess\.service/);
+    expect(setup).not.toMatch(/ExecStart=.*chess/);
     expect(setup).not.toMatch(/CHESS_DIR/);
     expect(setup).not.toMatch(/chess\/server\.mjs/);
+    expect(setup).not.toMatch(/systemctl enable.*chess/);
+  });
+
+  it('takes the old chess service off the machine', () => {
+    // A machine that was set up before still has the service. It is
+    // stopped and removed, so that nothing keeps running for the page.
+    expect(setup).toContain('systemctl stop chess.service');
+    expect(setup).toContain('systemctl disable chess.service');
+    expect(setup).toContain('rm -f /etc/systemd/system/chess.service');
+    expect(setup).toContain('rm -rf /opt/chess');
   });
 
   it('asks the site for nothing but the files of the page', () => {
@@ -60,8 +70,13 @@ describe('the chess page on the phone', () => {
     // Termux has no systemd, so the script must not try to use it, and it
     // must not put a runit service for the chess page there either.
     expect(setupTermux).not.toMatch(/systemctl\s+(start|enable|restart)/);
-    expect(setupTermux).not.toContain('vidix-chess');
+    expect(setupTermux).not.toMatch(/mkdir -p "\$SERVICE_DIR\/vidix-chess"/);
     expect(setupTermux).not.toMatch(/\/chess\/api/);
+  });
+
+  it('takes the old chess service off the phone', () => {
+    expect(setupTermux).toContain('sv down vidix-chess');
+    expect(setupTermux).toContain('rm -rf "$SERVICE_DIR/vidix-chess"');
   });
 });
 
@@ -102,11 +117,23 @@ describe('the deploy of the chess page', () => {
   });
 
   it('starts and stops no chess service', () => {
-    expect(deploy).not.toMatch(/chess\.service/);
-    expect(deploy).not.toMatch(/vidix-chess/);
+    expect(deploy).not.toMatch(/systemctl (start|enable|restart) chess/);
     expect(deploy).not.toContain('vidix_restart_service chess');
-    expect(deploy).not.toContain('/chess/api');
     expect(deploy).not.toContain('3081');
+  });
+
+  it('takes the old chess service off the machine', () => {
+    // A machine that was set up before still has the service, and it has
+    // to go, so that nothing keeps running for the chess page.
+    expect(deploy).toContain('vidix_remove_service chess');
+    expect(deploy).toContain('VIDIX_CHESS_UNIT:-/etc/systemd/system/chess.service');
+    expect(deploy).toContain('VIDIX_CHESS_DIR:-/opt/chess');
+  });
+
+  it('takes the old route of the chess page off the web server', () => {
+    // A machine whose configuration still sends the requests of the chess
+    // page to a service gets the new configuration, so the route is gone.
+    expect(deploy).toContain("grep -q '/chess/api'");
   });
 
   it('tells the web server about the chess routes', () => {
@@ -131,6 +158,14 @@ describe('the helper of the platform', () => {
     // The helper knows the services of the site. The chess page is not
     // one of them any more.
     expect(platform).not.toMatch(/chess/i);
+  });
+
+  it('can take a service off the machine', () => {
+    // The helper is the one place that knows how a service is run on both
+    // kinds of machine, so it is the one that removes one as well.
+    expect(platform).toContain('vidix_remove_service()');
+    expect(platform).toContain('sv disable');
+    expect(platform).toContain('systemctl stop');
   });
 });
 

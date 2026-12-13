@@ -142,14 +142,34 @@ if [[ -f "$APP_DIR/server.mjs" ]]; then
   vidix_restart_service localshare || echo "[deploy] Could not restart the relay." >&2
 fi
 
+# The chess service used to live on the machine. The page asks Lichess from
+# the browser now, so the service is not needed any more. It is taken off the
+# machine where it is, so that nothing keeps running for the chess page.
+if [[ "$VIDIX_PLATFORM" == "termux" ]]; then
+  CHESS_DIR="${VIDIX_CHESS_DIR:-$PREFIX/var/lib/vidix/chess}"
+  CHESS_UNIT="${VIDIX_CHESS_UNIT:-}"
+else
+  CHESS_DIR="${VIDIX_CHESS_DIR:-/opt/chess}"
+  CHESS_UNIT="${VIDIX_CHESS_UNIT:-/etc/systemd/system/chess.service}"
+fi
+
+if [[ -e "$CHESS_DIR" || -e "$CHESS_UNIT" ]]; then
+  echo "[deploy] Taking the chess service off the machine..."
+  vidix_remove_service chess "$CHESS_DIR" "$CHESS_UNIT"
+fi
+
 # The web server has to know about the pages that were added later,
 # otherwise they are published but never served. The configuration is
 # written from the template, so it is refreshed when the one on the machine
 # does not have the routes yet. The port and the web root are taken from the
 # file that is on the machine, so that nothing else about it changes.
+#
+# A machine that still sends the requests of the chess page to a service
+# gets the new configuration as well, so that the service is not needed any
+# more from the outside either.
 NGINX_SITE_CONF="$VIDIX_NGINX_SITE_CONF"
 
-if [[ -f "$NGINX_SITE_CONF" ]] && ! grep -q 'location /chess/' "$NGINX_SITE_CONF"; then
+if [[ -f "$NGINX_SITE_CONF" ]] && { ! grep -q 'location /chess/' "$NGINX_SITE_CONF" || grep -q '/chess/api' "$NGINX_SITE_CONF"; }; then
   echo "[deploy] Adding the routes of the chess page to the web server..."
   listen_port="$(sed -n 's/^[[:space:]]*listen[[:space:]]\{1,\}\([0-9]\{1,\}\)[[:space:]]*default_server;.*/\1/p' "$NGINX_SITE_CONF" | head -1)"
   web_root="$(sed -n 's/^[[:space:]]*root[[:space:]]\{1,\}\([^;]*\);.*/\1/p' "$NGINX_SITE_CONF" | head -1)"

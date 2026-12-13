@@ -191,6 +191,21 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now localshare.service
 sudo systemctl restart localshare.service
 
+# 6b. Take the chess service off the machine.
+#
+# The page asks Lichess from the browser now, so the service that used to
+# hold the puzzles is not needed. A machine that was set up before still has
+# it, so it is stopped and removed here.
+if systemctl list-unit-files chess.service >/dev/null 2>&1 || [[ -f /etc/systemd/system/chess.service ]] || [[ -d /opt/chess ]]; then
+  echo "[6b/8] Removing the chess service..."
+  sudo systemctl stop chess.service >/dev/null 2>&1 || true
+  sudo systemctl disable chess.service >/dev/null 2>&1 || true
+  sudo rm -f /etc/systemd/system/chess.service
+  sudo systemctl daemon-reload >/dev/null 2>&1 || true
+  sudo systemctl reset-failed chess.service >/dev/null 2>&1 || true
+  sudo rm -rf /opt/chess
+fi
+
 # 7. Configure Nginx for the home page, emulator, LocalShare, and TextShare.
 #
 # The configuration file is shared with the phone setup, so the two machines

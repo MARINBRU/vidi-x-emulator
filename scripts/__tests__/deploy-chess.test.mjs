@@ -113,6 +113,10 @@ function runDeploy(extra = {}) {
       VIDIX_WEB_ROOT: path.join(workDir, 'www'),
       VIDIX_APP_DIR: path.join(workDir, 'app'),
       VIDIX_NGINX_SITE_CONF: path.join(workDir, 'nginx-site.conf'),
+      // Where the old chess service kept its files, so the deploy can
+      // take it off the machine that is faked here.
+      VIDIX_CHESS_DIR: path.join(workDir, 'chess'),
+      VIDIX_CHESS_UNIT: path.join(workDir, 'chess.service'),
       // The search engines are not part of this test.
       INDEXNOW_DRYRUN: '1',
       // The programs of the test do not need much memory, and the machine
@@ -153,9 +157,10 @@ beforeAll(() => {
 
 beforeEach(() => {
   fs.writeFileSync(logFile, '');
-  for (const name of ['www', 'app']) {
+  for (const name of ['www', 'app', 'chess']) {
     fs.rmSync(path.join(workDir, name), { recursive: true, force: true });
   }
+  fs.rmSync(path.join(workDir, 'chess.service'), { force: true });
   fs.rmSync(path.join(workDir, 'nginx-site.conf'), { force: true });
 });
 
@@ -185,9 +190,56 @@ describe('the deploy of the chess page on a machine that does not have it', () =
     // There is no chess service on the machine, and none is started.
     expect(fs.existsSync(path.join(workDir, 'chess'))).toBe(false);
     const calls = fs.readFileSync(logFile, 'utf8');
-    expect(calls).not.toContain('chess.service');
-    expect(calls).not.toContain('vidix-chess');
+    expect(calls).not.toContain('systemctl start chess.service');
+    expect(calls).not.toContain('systemctl enable chess.service');
+    expect(calls).not.toContain('systemctl restart chess.service');
     expect(calls).not.toContain('chess/server.mjs');
+  });
+
+  it('takes the old chess service off the machine', () => {
+    installFakeCommands();
+
+    // A machine that was set up before the chess page became a static
+    // page still has the service. It has to go, so that nothing keeps
+    // running for the page.
+    const unit = path.join(workDir, 'chess.service');
+    fs.writeFileSync(unit, '[Service]\nExecStart=/usr/bin/node /opt/chess/server.mjs\n');
+    fs.mkdirSync(path.join(workDir, 'chess'), { recursive: true });
+    fs.writeFileSync(path.join(workDir, 'chess', 'server.mjs'), '// the old service');
+
+    const result = runDeploy();
+    expect(result.status, result.stderr).toBe(0);
+
+    // The unit is gone, and the service was stopped and turned off before.
+    expect(fs.existsSync(unit)).toBe(false);
+    const calls = fs.readFileSync(logFile, 'utf8');
+    expect(calls).toContain('systemctl stop chess.service');
+    expect(calls).toContain('systemctl disable chess.service');
+    expect(calls).toContain('systemctl daemon-reload');
+  });
+
+  it('takes the old route of the chess page off the web server', () => {
+    installFakeCommands();
+    const conf = path.join(workDir, 'nginx-site.conf');
+
+    // A machine that was set up before the chess page became a static
+    // page still sends the requests of the page to the service.
+    fs.writeFileSync(
+      conf,
+      `${oldWebServerConfiguration()}
+    location /chess/api/ {
+        proxy_pass http://127.0.0.1:3081/chess/api/;
+    }
+`
+    );
+
+    runDeploy();
+
+    const text = fs.readFileSync(conf, 'utf8');
+    expect(text).toContain('location /chess/');
+    // The route to the service is gone.
+    expect(text).not.toContain('/chess/api');
+    expect(text).not.toContain('3081');
   });
 
   it('tells the web server about the chess routes', () => {

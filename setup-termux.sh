@@ -289,6 +289,17 @@ exec $PREFIX/bin/node $APP_DIR/server.mjs
 EOF
 chmod 700 "$SERVICE_DIR/vidix-localshare/run"
 
+# The chess service used to run on the phone as well. The page asks Lichess
+# from the browser now, so the service is not needed. A phone that was set up
+# before still has it, so it is taken off here.
+if [[ -d "$SERVICE_DIR/vidix-chess" || -d "$PREFIX/var/lib/vidix/chess" ]]; then
+  echo "[setup] Taking the chess service off the phone..."
+  sv-disable vidix-chess >/dev/null 2>&1 || true
+  sv down vidix-chess >/dev/null 2>&1 || true
+  rm -rf "$SERVICE_DIR/vidix-chess"
+  rm -rf "$PREFIX/var/lib/vidix/chess"
+fi
+
 # nginx runs as a service of its own, with the configuration written above.
 mkdir -p "$SERVICE_DIR/vidix-nginx"
 cat > "$SERVICE_DIR/vidix-nginx/run" << EOF
