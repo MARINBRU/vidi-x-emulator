@@ -150,27 +150,27 @@ On the Ubuntu VM, run `bash setup.sh` from the repository to build and deploy th
 
 The page says at once when a move is wrong, and the board stays where it was so the move can be tried again. A **Hint** tells the visitor the theme of the puzzle and the piece that has to move, and **Give up** shows the whole line. The page also explains how a chess puzzle is solved: where to look for the forcing moves, which themes to look for, and what to do when the visitor is stuck.
 
-The solution of a puzzle never reaches the browser. A small service on the site keeps it, so the answer cannot be read out of the page. That service also plays the other side, and it plays it with the engines of Lichess as well: the [tablebase](https://tablebase.lichess.org) when the position has few enough pieces, the cloud engine of Lichess when it has already looked at that position, and otherwise the line that the Lichess engine found when the puzzle was made. The page says where the move of the opponent came from.
+Everything happens in the browser of the visitor. The page asks Lichess for a puzzle, keeps the line in the memory of the tab, and judges every move with the rules of chess. The site sends the page and nothing else: there is no chess service on the Raspberry Pi or on the phone, no route for one in the web server, and nothing to restart when it stops. The other side is played by Lichess as well: by the [tablebase](https://tablebase.lichess.org) when the position has few enough pieces, by the cloud engine of Lichess when it has already looked at that position, and otherwise by the line that the Lichess engine found when the puzzle was made. The page says where the move of the opponent came from.
 
-To put the page on the site, run `bash scripts/deploy.sh` on the Raspberry Pi. The script publishes the page, installs the chess service when the machine does not have it yet, and gives the web server the routes for the page. The same goes for the phone: run `bash scripts/deploy.sh` there.
+To put the page on the site, run `bash scripts/deploy.sh` on the Raspberry Pi. The script publishes the page as plain files and gives the web server the routes for it. The same goes for the phone: run `bash scripts/deploy.sh` there.
 
-The service listens on `127.0.0.1:3081` and answers under `/chess/api/`. It uses only the modules that come with Node, so it starts on the Raspberry Pi and on the phone with Termux without installing anything. The puzzles that are in hand are kept ready for every kind of puzzle, so the free API of Lichess is asked as seldom as possible.
+The rules of chess are in `chess/chess-rules.js`, which the browser uses, so the board and the judgement of a move can never disagree. The tests of that file are the perft counts, the numbers every chess program has to give, so the rules are the rules of chess and not only something that looks like them.
 
-The rules of chess are in `chess/chess-rules.js`, which both the browser and the service use, so the board in the browser and the answer of the service can never disagree. The tests of that file are the perft counts, the numbers every chess program has to give, so the rules are the rules of chess and not only something that looks like them.
+The talks with Lichess are in `chess/lichess.js`, and the hints of the themes are in `chess/themes.js`. Both are browser modules that are published next to the page.
 
 ### When the chess page does not work
 
-The page needs the service that holds the solution of the puzzle, so the service has to be running. Three commands say what is wrong:
+The page needs a connection to the internet, because the puzzles and the moves of the opponent come from Lichess. When there is no connection, the page says so and offers to try again.
 
-```bash
-sudo systemctl status chess.service --no-pager
-sudo journalctl -u chess.service -n 40 --no-pager
-curl -s http://127.0.0.1:3081/chess/api/health
+The addresses that are asked are these, and all of them allow a request from a page on another address, so the browser may ask them itself:
+
+```text
+https://lichess.org/api/puzzle/next
+https://lichess.org/api/cloud-eval
+https://tablebase.lichess.org/standard
 ```
 
-The health answer says that the service is alive, and it also says whether the puzzle database of Lichess can be reached. A machine that cannot reach the database has no puzzles to give, and the page says so.
-
-The deploy script asks the service whether it answers, and prints the journal of the service when it does not. A service that does not start is therefore reported where the site is published, and not on the page of every visitor.
+To see what the browser asks, open the developer tools of the browser, go to the network tab, and reload the page. The requests to `lichess.org` and to `tablebase.lichess.org` are the whole of it: there is nothing to `curl` on the machine that serves the page, and no service to look at.
 
 ## Search engines
 
@@ -280,7 +280,7 @@ Everything it needs is an official Termux package, so nothing is compiled by han
 
 ```bash
 curl -s http://localhost:8080/ | head -5
-sv status vidix-nginx vidix-localshare vidix-chess vidix-cloudflared crond
+sv status vidix-nginx vidix-localshare vidix-cloudflared crond
 cat $PREFIX/var/log/sv/vidix-nginx/current
 crontab -l
 ```
@@ -295,7 +295,7 @@ The `crontab -l` should show the watchdog job, and `crond` should be up. If `cro
 - **The nginx configuration is written by the setup script.** The one the package installs has a server block of its own that would answer on the same port, and a package upgrade would put it back. The script writes its own file instead and turns the package service off.
 - **The watchdog runs from cron and from a service.** Android has no systemd timers, so the `cronie` package provides the cron daemon as a runit service, and a crontab runs the watchdog every five minutes. The same script also runs in a loop inside a runit service, so the watchdog still works if the crontab is ever lost. The script takes a lock, so the two never work at the same time.
 - **Termux:Boot brings it back.** The script in `~/.termux/boot/00-vidix` takes a wake lock and starts the runit supervisor, which then starts every enabled service when the phone restarts.
-- **The service names carry a prefix.** They are `vidix-nginx`, `vidix-localshare`, `vidix-chess`, `vidix-deploy-hook`, `vidix-watchdog` and `vidix-cloudflared`, so they cannot collide with the names the Termux packages bring. `sv-enable` and `sv-disable` are the commands to use, not `sv enable` and `sv disable`. The cron daemon is the one that keeps the name of its package, `crond`, because the package brings the service itself.
+- **The service names carry a prefix.** They are `vidix-nginx`, `vidix-localshare`, `vidix-deploy-hook`, `vidix-watchdog` and `vidix-cloudflared`, so they cannot collide with the names the Termux packages bring. `sv-enable` and `sv-disable` are the commands to use, not `sv enable` and `sv disable`. The cron daemon is the one that keeps the name of its package, `crond`, because the package brings the service itself.
 - **The tunnel service is written by the setup script.** The `cloudflared` package does not always bring a service of its own — version 2026.6.1 installs the program and nothing else — so the setup writes one, the same way it writes its own nginx configuration. The update check is turned off in it, because otherwise the program replaces its own file with a Linux build that cannot run on Android.
 - **A new service is waited for.** The runit supervisor does not watch the service folder for changes; it looks through it every few seconds, and only then does the `supervise` folder appear that `sv up` needs. The setup waits for that before it starts a service, so a service that was just written starts as reliably as one that was there already.
 

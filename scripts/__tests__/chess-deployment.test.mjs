@@ -7,10 +7,10 @@ import { PAGES } from '../seo/pages.mjs';
 /**
  * The tests of the way the chess page is put on the site.
  *
- * The page is a static page, and the moves of the visitor and of the
- * opponent are handled by a small service. That service has to be there on
- * the Raspberry Pi and on the phone, and the web server has to send the
- * requests for it to that service and to nothing else.
+ * The page is a static page. Everything it needs it asks Lichess for from
+ * the browser, so the site has nothing to run for it: no service, no
+ * proxy, no port. These tests hold that in place, so the chess service
+ * cannot creep back in.
  */
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -24,53 +24,44 @@ const deploy = read('scripts', 'deploy.sh');
 const platform = read('scripts', 'platform.sh');
 const watchdog = read('scripts', 'watchdog.sh');
 
-/** The port the chess service listens on. */
-const PORT = '3081';
+/** The files the page is made of. */
+const PAGE_FILES = ['index.html', 'style.css', 'app.js', 'chess-rules.js', 'lichess.js', 'themes.js'];
 
-describe('the chess service on the Raspberry Pi', () => {
-  it('is installed as a service of its own', () => {
-    expect(setup).toContain('/etc/systemd/system/chess.service');
-    expect(setup).toContain('ExecStart=${NODE_BIN} ${CHESS_DIR}/server.mjs');
-    // The service runs as the web server user and not as root.
-    expect(setup).toMatch(/chess\.service[\s\S]*?User=www-data/);
-    expect(setup).toContain('chown -R www-data:www-data "$CHESS_DIR"');
+describe('the chess page on the Raspberry Pi', () => {
+  it('is only published as files', () => {
+    expect(setup).toContain('sudo mkdir -p /var/www/html/chess');
+    expect(setup).toContain(
+      'chess/{index.html,style.css,app.js,chess-rules.js,lichess.js,themes.js}'
+    );
   });
 
-  it('listens on the loopback interface only', () => {
-    expect(setup).toContain('Environment=CHESS_HOST=127.0.0.1');
-    expect(setup).toContain(`Environment=CHESS_PORT=${PORT}`);
+  it('runs no service of its own', () => {
+    // There is no chess service on the machine any more, so nothing may
+    // put one there or wait for one.
+    expect(setup).not.toMatch(/chess\.service/);
+    expect(setup).not.toMatch(/CHESS_DIR/);
+    expect(setup).not.toMatch(/chess\/server\.mjs/);
   });
 
-  it('is started with the rest of the site', () => {
-    expect(setup).toContain('systemctl enable --now chess.service');
-    expect(setup).toContain('systemctl restart chess.service');
-  });
-
-  it('gets the rules of chess next to it', () => {
-    // The service reads the rules from the file next to it.
-    expect(setup).toContain('cp "$SCRIPT_DIR/chess/chess-rules.js" "$CHESS_DIR/chess-rules.js"');
+  it('asks the site for nothing but the files of the page', () => {
+    expect(setup).not.toMatch(/\/chess\/api/);
   });
 });
 
-describe('the chess service on the phone', () => {
-  it('is a runit service, because Termux has no systemd', () => {
-    expect(setupTermux).toContain('mkdir -p "$SERVICE_DIR/vidix-chess"');
-    expect(setupTermux).toContain('exec $PREFIX/bin/node $VIDIX_CHESS_DIR/server.mjs');
-    // Termux has no systemd, so the script must not try to use it.
+describe('the chess page on the phone', () => {
+  it('is only published as files', () => {
+    expect(setupTermux).toContain('mkdir -p "$WEB_ROOT/chess"');
+    expect(setupTermux).toContain(
+      'chess/{index.html,style.css,app.js,chess-rules.js,lichess.js,themes.js}'
+    );
+  });
+
+  it('runs no service of its own', () => {
+    // Termux has no systemd, so the script must not try to use it, and it
+    // must not put a runit service for the chess page there either.
     expect(setupTermux).not.toMatch(/systemctl\s+(start|enable|restart)/);
-  });
-
-  it('listens on the loopback interface only', () => {
-    expect(setupTermux).toContain('export CHESS_HOST=127.0.0.1');
-    expect(setupTermux).toContain(`export CHESS_PORT=${PORT}`);
-  });
-
-  it('is started with the rest of the services', () => {
-    expect(setupTermux).toMatch(/for service in [^\n]*vidix-chess/);
-  });
-
-  it('is watched by the supervisor', () => {
-    expect(setupTermux).toMatch(/for service in [^\n]*vidix-chess/);
+    expect(setupTermux).not.toContain('vidix-chess');
+    expect(setupTermux).not.toMatch(/\/chess\/api/);
   });
 });
 
@@ -83,64 +74,39 @@ describe('the web server and the chess page', () => {
     expect(nginx).toMatch(/location \/chess\/ \{[\s\S]*?try_files \$uri \$uri\/ \/chess\/index\.html;/);
   });
 
-  it('sends the requests of the service to the chess service', () => {
-    expect(nginx).toContain(`proxy_pass http://127.0.0.1:${PORT}/chess/api/;`);
+  it('does not send any request to a chess service', () => {
+    // The browser asks Lichess itself, so the web server has nothing to
+    // pass on.
+    expect(nginx).not.toContain('/chess/api');
+    expect(nginx).not.toContain('3081');
   });
 
-  it('does not send the rest of the site to the chess service', () => {
-    // Only the address of the service is a proxy. Everything else is a
-    // plain file of the web root.
+  it('does not send the rest of the site anywhere but the relay', () => {
+    // Only the addresses of the relay and of the text sharing are
+    // proxies. Everything else is a plain file of the web root, and none of
+    // them has anything to do with chess.
     const proxies = nginx.match(/proxy_pass[^;]+;/g) || [];
-    expect(proxies).toHaveLength(3);
+    expect(proxies).toHaveLength(2);
     expect(proxies.join(' ')).toContain('3080/localshare/ws');
-    expect(proxies.join(' ')).toContain(`${PORT}/chess/api/`);
+    expect(proxies.join(' ')).toContain('3080/textshare/ws');
+    expect(proxies.join(' ')).not.toMatch(/chess/i);
   });
 });
 
 describe('the deploy of the chess page', () => {
   it('publishes the files of the page', () => {
     expect(deploy).toContain('mkdir -p "$WEB_ROOT/chess"');
-    expect(deploy).toContain('chess/{index.html,style.css,app.js,chess-rules.js}');
+    expect(deploy).toContain(
+      'chess/{index.html,style.css,app.js,chess-rules.js,lichess.js,themes.js}'
+    );
   });
 
-  it('gives the service its new files and restarts it', () => {
-    // The service runs from a directory of its own, and that directory is
-    // the same one the setup script uses. If the two were different, the
-    // service would keep running the file of the last setup.
-    expect(deploy).toContain('cp "$REPO_DIR/chess/server.mjs" "$VIDIX_CHESS_DIR/server.mjs"');
-    expect(deploy).toContain('cp "$REPO_DIR/chess/chess-rules.js" "$VIDIX_CHESS_DIR/chess-rules.js"');
-    expect(deploy).toContain('vidix_restart_service chess');
-  });
-
-  it('gives the service the node of the system, and not the one of a user', () => {
-    // The service runs as the web server user, which cannot reach the
-    // programs of one user. A node that was installed in a home folder
-    // would keep the service from starting.
-    expect(deploy).toContain('NODE_BIN="/usr/bin/node"');
-    expect(setup).toContain('NODE_BIN="/usr/bin/node"');
-    // And the home folder is only hidden when the program does not live
-    // there.
-    expect(deploy).toContain('PROTECT_HOME="ProtectHome=false"');
-    expect(deploy).toContain('/home/*) PROTECT_HOME="ProtectHome=false" ;;');
-  });
-
-  it('says when the service does not answer', () => {
-    // A service that does not start has to be reported where the deploy
-    // happens, with the reason, and not on the page of every visitor.
-    expect(deploy).toContain('http://127.0.0.1:3081/chess/api/health');
-    expect(deploy).toContain('journalctl -u chess.service');
-  });
-
-  it('installs the service when the machine does not have it yet', () => {
-    // A server that was set up before the chess page existed still has to
-    // end up with the service, without the whole setup script again.
-    expect(deploy).toContain('"$VIDIX_CHESS_UNIT"');
-    expect(deploy).toContain('systemctl enable chess.service');
-    expect(deploy).toContain('systemctl daemon-reload');
-    // The unit is written where systemd reads it.
-    expect(platform).toContain('/etc/systemd/system/chess.service');
-    // The service of the phone is a script for the runit supervisor.
-    expect(deploy).toContain('"$VIDIX_SERVICE_DIR/vidix-chess/run"');
+  it('starts and stops no chess service', () => {
+    expect(deploy).not.toMatch(/chess\.service/);
+    expect(deploy).not.toMatch(/vidix-chess/);
+    expect(deploy).not.toContain('vidix_restart_service chess');
+    expect(deploy).not.toContain('/chess/api');
+    expect(deploy).not.toContain('3081');
   });
 
   it('tells the web server about the chess routes', () => {
@@ -154,30 +120,24 @@ describe('the deploy of the chess page', () => {
 
   it('publishes the files of the page on the phone as well', () => {
     expect(setupTermux).toContain('mkdir -p "$WEB_ROOT/chess"');
-    expect(setupTermux).toContain('chess/{index.html,style.css,app.js,chess-rules.js}');
+    expect(setupTermux).toContain(
+      'chess/{index.html,style.css,app.js,chess-rules.js,lichess.js,themes.js}'
+    );
   });
 });
 
 describe('the helper of the platform', () => {
-  it('knows the name the chess service really has', () => {
-    // The services on Android carry the vidix- prefix, because the names
-    // have to stay clear of the ones the Termux packages bring.
-    expect(platform).toMatch(/chess\) echo "vidix-chess" ;;/);
-  });
-
-  it('knows where the chess service keeps its files', () => {
-    // The setup script and the deploy script have to use the same path,
-    // or else the service would keep running the file of the last setup.
-    expect(platform).toContain('VIDIX_CHESS_DIR');
-    expect(setup).toContain('CHESS_DIR="${VIDIX_CHESS_DIR:-/opt/chess}"');
-    expect(setupTermux).toContain('"$VIDIX_CHESS_DIR/server.mjs"');
+  it('knows no chess service', () => {
+    // The helper knows the services of the site. The chess page is not
+    // one of them any more.
+    expect(platform).not.toMatch(/chess/i);
   });
 });
 
 describe('the watchdog', () => {
-  it('restarts the chess service when it stops answering', () => {
-    expect(watchdog).toContain('http://127.0.0.1:3081/chess/api/health');
-    expect(watchdog).toContain('vidix_restart_service chess');
+  it('watches no chess service', () => {
+    expect(watchdog).not.toMatch(/chess/i);
+    expect(watchdog).not.toContain('/chess/api');
   });
 });
 
@@ -197,26 +157,38 @@ describe('the place of the chess page on the site', () => {
 
 describe('the chess page in the repository', () => {
   it('holds the files that the page needs', () => {
-    for (const file of ['index.html', 'style.css', 'app.js', 'chess-rules.js', 'server.mjs']) {
+    for (const file of PAGE_FILES) {
       expect(fs.existsSync(path.join(repoRoot, 'chess', file))).toBe(true);
     }
   });
 
-  it('never gets the solution of the puzzle it is playing', () => {
-    // The solution stays on the server. The page may not read it out of
-    // the puzzle it was given, or else the answer would be in the browser
-    // of the visitor. It is only asked for when the visitor gives up.
-    const app = read('chess', 'app.js');
-    expect(app).not.toMatch(/puzzle\.solution/);
-    expect(app).not.toMatch(/answer\.solution/);
+  it('holds no service of its own', () => {
+    expect(fs.existsSync(path.join(repoRoot, 'chess', 'server.mjs'))).toBe(false);
   });
 
-  it('asks the service of the site and not the API of Lichess', () => {
-    // The browser talks to the service of the site, and the service of the
-    // site talks to Lichess. That keeps the key of the API, if there is
-    // one, and the rate limits of the API out of the way of the visitors.
+  it('asks Lichess from the browser', () => {
+    // The browser talks to Lichess itself, so the site is not in the way
+    // and no key of the API is needed.
     const app = read('chess', 'app.js');
-    expect(app).not.toContain('lichess.org');
-    expect(app).not.toContain('tablebase.lichess.org');
+    expect(app).toContain('lichess.js');
+    const module = read('chess', 'lichess.js');
+    expect(module).toContain("export const LICHESS = 'https://lichess.org'");
+    expect(module).toContain('${LICHESS}/api/puzzle/next');
+    expect(module).toContain('${LICHESS}/api/cloud-eval');
+    expect(module).toContain("export const TABLEBASE = 'https://tablebase.lichess.org'");
+  });
+
+  it('does not ask the site for anything', () => {
+    const app = read('chess', 'app.js');
+    expect(app).not.toContain('/chess/api');
+    expect(app).not.toContain('marinbrusic.from.hr');
+  });
+
+  it('judges the moves of the visitor in the browser', () => {
+    // The line of the puzzle is in the memory of the browser, and the page
+    // tells at once when a move is not the wanted one.
+    const app = read('chess', 'app.js');
+    expect(app).toContain('state.solution');
+    expect(app).toContain('Wrong move');
   });
 });

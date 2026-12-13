@@ -138,7 +138,7 @@ mkdir -p "$WEB_ROOT/htmlstudio"
 cp "$SCRIPT_DIR"/htmlstudio/{index.html,style.css,app.js} "$WEB_ROOT/htmlstudio/"
 
 mkdir -p "$WEB_ROOT/chess"
-cp "$SCRIPT_DIR"/chess/{index.html,style.css,app.js,chess-rules.js} "$WEB_ROOT/chess/"
+cp "$SCRIPT_DIR"/chess/{index.html,style.css,app.js,chess-rules.js,lichess.js,themes.js} "$WEB_ROOT/chess/"
 
 cp "$SCRIPT_DIR/site/home.html" "$WEB_ROOT/index.html"
 cp "$SCRIPT_DIR/dist-seo/sitemap.xml" "$WEB_ROOT/sitemap.xml"
@@ -230,12 +230,6 @@ cp "$SCRIPT_DIR/localshare/server.mjs" "$APP_DIR/server.mjs"
 cp "$SCRIPT_DIR/localshare/index.html" "$APP_DIR/index.html"
 chmod 755 "$APP_DIR/server.mjs"
 
-# The chess service needs its own copy of the server and of the rules.
-mkdir -p "$VIDIX_CHESS_DIR"
-cp "$SCRIPT_DIR/chess/server.mjs" "$VIDIX_CHESS_DIR/server.mjs"
-cp "$SCRIPT_DIR/chess/chess-rules.js" "$VIDIX_CHESS_DIR/chess-rules.js"
-chmod 755 "$VIDIX_CHESS_DIR/server.mjs"
-
 # The supervisor does not watch the service directory for changes. It looks
 # through it now and then, every few seconds, and only when it has found a
 # service does the "supervise" folder appear inside it. Until then there is
@@ -294,18 +288,6 @@ export LOCALSHARE_PORT=3080
 exec $PREFIX/bin/node $APP_DIR/server.mjs
 EOF
 chmod 700 "$SERVICE_DIR/vidix-localshare/run"
-
-# The chess service fetches the puzzles and plays the other side. It
-# listens on the loopback interface only, so it is not reachable from the
-# network without the tunnel.
-mkdir -p "$SERVICE_DIR/vidix-chess"
-cat > "$SERVICE_DIR/vidix-chess/run" << EOF
-#!$PREFIX/bin/sh
-export CHESS_HOST=127.0.0.1
-export CHESS_PORT=3081
-exec $PREFIX/bin/node $VIDIX_CHESS_DIR/server.mjs
-EOF
-chmod 700 "$SERVICE_DIR/vidix-chess/run"
 
 # nginx runs as a service of its own, with the configuration written above.
 mkdir -p "$SERVICE_DIR/vidix-nginx"
@@ -445,7 +427,7 @@ chmod 700 "$SERVICE_DIR/vidix-cloudflared/run"
 # Every service writes its output through svlogger, which is what the other
 # Termux packages use. It keeps the files in $LOGDIR/sv/<service>, and the
 # sizes stay bounded.
-for service in vidix-localshare vidix-chess vidix-nginx vidix-deploy-hook vidix-watchdog vidix-cloudflared; do
+for service in vidix-localshare vidix-nginx vidix-deploy-hook vidix-watchdog vidix-cloudflared; do
   [[ -d "$SERVICE_DIR/$service" ]] || continue
   mkdir -p "$SERVICE_DIR/$service/log"
   cat > "$SERVICE_DIR/$service/log/run" << EOF
@@ -526,7 +508,7 @@ sv-disable cloudflared 2>/dev/null || true
 # Without the supervisor nothing can start, and waiting for it on every
 # service would only make the setup slow. So it is checked first.
 if supervisor_running; then
-  for service in vidix-nginx vidix-localshare vidix-chess vidix-deploy-hook vidix-watchdog vidix-cloudflared; do
+  for service in vidix-nginx vidix-localshare vidix-deploy-hook vidix-watchdog vidix-cloudflared; do
     [[ -d "$SERVICE_DIR/$service" ]] || continue
     enable_service "$service" 2>/dev/null || true
   done

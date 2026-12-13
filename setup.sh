@@ -15,9 +15,6 @@ source "$SCRIPT_DIR/scripts/apt-lock.sh"
 source "$SCRIPT_DIR/scripts/system-clock.sh"
 source "$SCRIPT_DIR/scripts/nginx/render.sh"
 
-# The chess service runs from a directory of its own. The same path is used
-# by the deploy script, so the two never drift apart.
-CHESS_DIR="${VIDIX_CHESS_DIR:-/opt/chess}"
 
 # The branch that gets published. It is a variable so the same script works on
 # a server that follows main and on one that follows a fork.
@@ -108,10 +105,10 @@ sudo cp "$SCRIPT_DIR"/textshare/{index.html,style.css,app.js} /var/www/html/text
 sudo mkdir -p /var/www/html/htmlstudio
 sudo cp "$SCRIPT_DIR"/htmlstudio/{index.html,style.css,app.js} /var/www/html/htmlstudio/
 
-# Deploy the chess page. The page itself is static, and the moves are
-# handled by the puzzle service that is installed below.
+# Deploy the chess page. The page is static, and the browser asks Lichess
+# for the puzzles itself, so nothing has to run for it.
 sudo mkdir -p /var/www/html/chess
-sudo cp "$SCRIPT_DIR"/chess/{index.html,style.css,app.js,chess-rules.js} /var/www/html/chess/
+sudo cp "$SCRIPT_DIR"/chess/{index.html,style.css,app.js,chess-rules.js,lichess.js,themes.js} /var/www/html/chess/
 
 # Publish the sitemap and robots.txt at the site root so every search engine
 # can find the pages, and publish the IndexNow key file that proves ownership.
@@ -151,10 +148,10 @@ sudo cp "$SCRIPT_DIR/localshare/index.html" /opt/localshare/index.html
 sudo chown -R www-data:www-data /opt/localshare
 sudo chmod 755 /opt/localshare/server.mjs
 
-# The chess service runs as the web server user, and that user cannot reach
-# the programs of one user. The node of the system is used when there is
-# one, so the service does not depend on the account that published the
-# site. A node that was installed in a home folder is a last resort.
+# The relay runs as the web server user, and that user cannot reach the
+# programs of one user. The node of the system is used when there is one, so
+# the service does not depend on the account that published the site. A node
+# that was installed in a home folder is a last resort.
 NODE_BIN="/usr/bin/node"
 if [[ ! -x "$NODE_BIN" ]]; then
   NODE_BIN="$(command -v node)"
@@ -193,47 +190,6 @@ EOF
 sudo systemctl daemon-reload
 sudo systemctl enable --now localshare.service
 sudo systemctl restart localshare.service
-
-# 6b. Install and start the chess puzzle service on 127.0.0.1:3081.
-#
-# The service fetches the puzzles from the public database of Lichess and
-# keeps the solution on the server, so that the page can tell the visitor
-# at once whether a move is the wanted one.
-echo "[6/8] Configuring the chess puzzle service (127.0.0.1:3081)..."
-sudo mkdir -p "$CHESS_DIR"
-sudo cp "$SCRIPT_DIR/chess/server.mjs" "$CHESS_DIR/server.mjs"
-sudo cp "$SCRIPT_DIR/chess/chess-rules.js" "$CHESS_DIR/chess-rules.js"
-sudo chown -R www-data:www-data "$CHESS_DIR"
-sudo chmod 755 "$CHESS_DIR/server.mjs"
-sudo chmod 644 "$CHESS_DIR/chess-rules.js"
-
-sudo tee /etc/systemd/system/chess.service > /dev/null << EOF
-[Unit]
-Description=Chess Puzzle Service
-After=network.target
-
-[Service]
-Type=simple
-User=www-data
-Group=www-data
-WorkingDirectory=${CHESS_DIR}
-Environment=CHESS_HOST=127.0.0.1
-Environment=CHESS_PORT=3081
-ExecStart=${NODE_BIN} ${CHESS_DIR}/server.mjs
-Restart=always
-RestartSec=2
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectSystem=strict
-${PROTECT_HOME}
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
-sudo systemctl daemon-reload
-sudo systemctl enable --now chess.service
-sudo systemctl restart chess.service
 
 # 7. Configure Nginx for the home page, emulator, LocalShare, and TextShare.
 #

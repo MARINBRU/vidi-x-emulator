@@ -13,6 +13,10 @@ import { fileURLToPath } from 'node:url';
  * as well. The commands that belong to the machine are replaced by small
  * programs that only write down what they were asked to do, so the script
  * can be watched without a Raspberry Pi and without root.
+ *
+ * The chess page is a static page, so the deploy has only to publish the
+ * files of it. It must not start a chess service, and it must not ask the
+ * web server to pass any request on.
  */
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -108,9 +112,7 @@ function runDeploy(extra = {}) {
       // The script must not touch the machine it runs on.
       VIDIX_WEB_ROOT: path.join(workDir, 'www'),
       VIDIX_APP_DIR: path.join(workDir, 'app'),
-      VIDIX_CHESS_DIR: path.join(workDir, 'chess'),
       VIDIX_NGINX_SITE_CONF: path.join(workDir, 'nginx-site.conf'),
-      VIDIX_CHESS_UNIT: path.join(workDir, 'chess.service'),
       // The search engines are not part of this test.
       INDEXNOW_DRYRUN: '1',
       // The programs of the test do not need much memory, and the machine
@@ -151,10 +153,9 @@ beforeAll(() => {
 
 beforeEach(() => {
   fs.writeFileSync(logFile, '');
-  for (const name of ['www', 'app', 'chess']) {
+  for (const name of ['www', 'app']) {
     fs.rmSync(path.join(workDir, name), { recursive: true, force: true });
   }
-  fs.rmSync(path.join(workDir, 'chess.service'), { force: true });
   fs.rmSync(path.join(workDir, 'nginx-site.conf'), { force: true });
 });
 
@@ -163,72 +164,30 @@ afterEach(() => {
 });
 
 describe('the deploy of the chess page on a machine that does not have it', () => {
-  it('installs the service, puts its files in place, and publishes the page', () => {
+  it('publishes the page and starts nothing', () => {
     installFakeCommands();
 
     const result = runDeploy();
     expect(result.status, result.stderr).toBe(0);
 
-    // The unit of the service is written and turned on.
-    const unit = fs.readFileSync(path.join(workDir, 'chess.service'), 'utf8');
-    expect(unit).toContain('ExecStart=');
-    expect(unit).toContain(path.join(workDir, 'chess', 'server.mjs'));
-    expect(unit).toContain('Environment=CHESS_PORT=3081');
-    expect(unit).toContain('Environment=CHESS_HOST=127.0.0.1');
-    // It runs as the web server user, and not as root.
-    expect(unit).toContain('User=www-data');
-
-    // The files of the service are where the unit looks for them, and the
-    // page itself is in the web root.
-    expect(fs.existsSync(path.join(workDir, 'chess', 'server.mjs'))).toBe(true);
-    expect(fs.existsSync(path.join(workDir, 'chess', 'chess-rules.js'))).toBe(true);
-    for (const file of ['index.html', 'style.css', 'app.js', 'chess-rules.js']) {
+    // The files of the page are in the web root.
+    for (const file of [
+      'index.html',
+      'style.css',
+      'app.js',
+      'chess-rules.js',
+      'lichess.js',
+      'themes.js',
+    ]) {
       expect(fs.existsSync(path.join(workDir, 'www', 'chess', file))).toBe(true);
     }
 
+    // There is no chess service on the machine, and none is started.
+    expect(fs.existsSync(path.join(workDir, 'chess'))).toBe(false);
     const calls = fs.readFileSync(logFile, 'utf8');
-    expect(calls).toContain('systemctl enable chess.service');
-    expect(calls).toContain('systemctl restart chess.service');
-  });
-
-  it('puts a unit that is out of date right again', () => {
-    installFakeCommands();
-    const unit = path.join(workDir, 'chess.service');
-
-    // A unit that was written by an earlier version of the deploy script
-    // may point at a node that the service cannot run.
-    fs.writeFileSync(
-      unit,
-      '[Service]\nExecStart=/home/pi/.nvm/versions/node/v20.0.0/bin/node /opt/chess/server.mjs\n',
-    );
-
-    const result = runDeploy();
-    expect(result.status, result.stderr).toBe(0);
-
-    const text = fs.readFileSync(unit, 'utf8');
-    expect(text).not.toContain('/home/pi/.nvm');
-
-    // The program the unit runs has to be one that is really there.
-    const execStart = text.match(/^ExecStart=(\S+)/m);
-    expect(execStart).toBeTruthy();
-    expect(fs.existsSync(execStart[1])).toBe(true);
-
-    // The home folder is only hidden from the service when the program
-    // does not live there.
-    if (execStart[1].startsWith('/home/')) {
-      expect(text).toContain('ProtectHome=false');
-    } else {
-      expect(text).toContain('ProtectHome=true');
-    }
-    expect(fs.readFileSync(logFile, 'utf8')).toContain('systemctl daemon-reload');
-  });
-
-  it('says when the service does not answer', () => {
-    installFakeCommands();
-    // The stand-in for the machine has no chess service running, so the
-    // deploy has to say so, with the reason.
-    const result = runDeploy();
-    expect(result.stderr).toContain('The chess service does not answer on 127.0.0.1:3081.');
+    expect(calls).not.toContain('chess.service');
+    expect(calls).not.toContain('vidix-chess');
+    expect(calls).not.toContain('chess/server.mjs');
   });
 
   it('tells the web server about the chess routes', () => {
@@ -240,7 +199,9 @@ describe('the deploy of the chess page on a machine that does not have it', () =
 
     const text = fs.readFileSync(conf, 'utf8');
     expect(text).toContain('location /chess/');
-    expect(text).toContain('proxy_pass http://127.0.0.1:3081/chess/api/;');
+    // The page is static, so nothing is passed on to a service.
+    expect(text).not.toContain('/chess/api');
+    expect(text).not.toContain('3081');
     // The port and the web root of the machine are kept as they were.
     expect(text).toContain('listen 80 default_server;');
     expect(text).toContain('listen 8080;');

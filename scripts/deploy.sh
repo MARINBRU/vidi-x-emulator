@@ -96,7 +96,7 @@ as_root mkdir -p "$WEB_ROOT/htmlstudio"
 as_root cp "$REPO_DIR"/htmlstudio/{index.html,style.css,app.js} "$WEB_ROOT/htmlstudio/"
 
 as_root mkdir -p "$WEB_ROOT/chess"
-as_root cp "$REPO_DIR"/chess/{index.html,style.css,app.js,chess-rules.js} "$WEB_ROOT/chess/"
+as_root cp "$REPO_DIR"/chess/{index.html,style.css,app.js,chess-rules.js,lichess.js,themes.js} "$WEB_ROOT/chess/"
 
 as_root cp "$REPO_DIR/site/home.html" "$WEB_ROOT/index.html"
 as_root cp "$REPO_DIR/dist-seo/sitemap.xml" "$WEB_ROOT/sitemap.xml"
@@ -142,123 +142,15 @@ if [[ -f "$APP_DIR/server.mjs" ]]; then
   vidix_restart_service localshare || echo "[deploy] Could not restart the relay." >&2
 fi
 
-# The chess service runs from its own copy of the server, so it needs the
-# new one before it is restarted.
-#
-# The service itself is installed when it is not on the machine yet. A
-# server that was set up before the chess page existed gets it here, so a
-# later change does not need the whole setup script again.
-echo "[deploy] Publishing the chess service..."
-as_root mkdir -p "$VIDIX_CHESS_DIR"
-as_root cp "$REPO_DIR/chess/server.mjs" "$VIDIX_CHESS_DIR/server.mjs"
-as_root cp "$REPO_DIR/chess/chess-rules.js" "$VIDIX_CHESS_DIR/chess-rules.js"
-# On Linux the service runs as the web server user, so the files have to
-# belong to that user. On Termux they belong to the only user there is.
-if [[ "$VIDIX_PLATFORM" != "termux" ]]; then
-  as_root chown www-data:www-data "$VIDIX_CHESS_DIR/server.mjs" || true
-  as_root chown www-data:www-data "$VIDIX_CHESS_DIR/chess-rules.js" || true
-fi
-as_root chmod 755 "$VIDIX_CHESS_DIR/server.mjs"
-as_root chmod 644 "$VIDIX_CHESS_DIR/chess-rules.js"
-
-if [[ "$VIDIX_PLATFORM" == "termux" ]]; then
-  # The phone runs the services with runit, so the service is a small script
-  # in the folder of the runit supervisor.
-  run_file="$(mktemp)"
-  cat > "$run_file" << EOF
-#!$PREFIX/bin/sh
-export CHESS_HOST=127.0.0.1
-export CHESS_PORT=3081
-exec $PREFIX/bin/node $VIDIX_CHESS_DIR/server.mjs
-EOF
-  if [[ ! -f "$VIDIX_SERVICE_DIR/vidix-chess/run" ]] || ! cmp -s "$run_file" "$VIDIX_SERVICE_DIR/vidix-chess/run"; then
-    echo "[deploy] Writing the service of the chess page for the phone..."
-    as_root mkdir -p "$VIDIX_SERVICE_DIR/vidix-chess"
-    as_root cp "$run_file" "$VIDIX_SERVICE_DIR/vidix-chess/run"
-    as_root chmod 700 "$VIDIX_SERVICE_DIR/vidix-chess/run"
-    sv-enable vidix-chess || true
-  fi
-  rm -f "$run_file"
-else
-  # The Raspberry Pi runs the services with systemd, so the service is a
-  # unit of its own. It listens on the loopback interface only, so it is
-  # not reachable from the network without the tunnel.
-  #
-  # The service runs as the web server user, and that user cannot reach
-  # the programs of one user. The node of the system is used when there is
-  # one, so the service does not depend on the account that published the
-  # site. A node that was installed in a home folder is a last resort.
-  NODE_BIN="/usr/bin/node"
-  if [[ ! -x "$NODE_BIN" ]]; then
-    NODE_BIN="$(command -v node)"
-  fi
-  # The home folder is hidden from the service, so a program that lives
-  # there cannot be run. When node was installed there, the home folder
-  # has to stay open.
-  PROTECT_HOME="ProtectHome=true"
-  case "$NODE_BIN" in
-    /home/*) PROTECT_HOME="ProtectHome=false" ;;
-  esac
-
-  unit_file="$(mktemp)"
-  cat > "$unit_file" << EOF
-[Unit]
-Description=Chess Puzzle Service
-After=network.target
-
-[Service]
-Type=simple
-User=www-data
-Group=www-data
-WorkingDirectory=${VIDIX_CHESS_DIR}
-Environment=CHESS_HOST=127.0.0.1
-Environment=CHESS_PORT=3081
-ExecStart=${NODE_BIN} ${VIDIX_CHESS_DIR}/server.mjs
-Restart=always
-RestartSec=2
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectSystem=strict
-${PROTECT_HOME}
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
-  # The unit is written when it is not there, and also when it is not the
-  # one this script writes. A unit that is out of date is often why the
-  # service does not start, and it has to be put right without asking
-  # anybody to go and look for it.
-  if [[ ! -f "$VIDIX_CHESS_UNIT" ]] || ! cmp -s "$unit_file" "$VIDIX_CHESS_UNIT"; then
-    echo "[deploy] Writing the unit of the chess service..."
-    as_root cp "$unit_file" "$VIDIX_CHESS_UNIT"
-    as_root systemctl daemon-reload
-    as_root systemctl enable chess.service
-  fi
-  rm -f "$unit_file"
-fi
-vidix_restart_service chess || echo "[deploy] Could not restart the chess service." >&2
-
-# The service is asked whether it answers. A service that does not start is
-# reported here, with the reason, instead of on the page of every visitor.
-if [[ "$VIDIX_PLATFORM" != "termux" ]]; then
-  sleep 1
-  if ! curl -fsS --max-time 5 "http://127.0.0.1:3081/chess/api/health" >/dev/null 2>&1; then
-    echo "[deploy] The chess service does not answer on 127.0.0.1:3081." >&2
-    echo "[deploy] The journal of the service says why:" >&2
-    as_root journalctl -u chess.service -n 20 --no-pager >&2 || true
-  fi
-fi
-
-# The web server has to know about the chess page, otherwise the page is
-# published but never served. The configuration is written from the
-# template, so it is refreshed when the one on the machine does not have the
-# chess routes yet. The port and the web root are taken from the file that
-# is on the machine, so that nothing else about it changes.
+# The web server has to know about the pages that were added later,
+# otherwise they are published but never served. The configuration is
+# written from the template, so it is refreshed when the one on the machine
+# does not have the routes yet. The port and the web root are taken from the
+# file that is on the machine, so that nothing else about it changes.
 NGINX_SITE_CONF="$VIDIX_NGINX_SITE_CONF"
 
 if [[ -f "$NGINX_SITE_CONF" ]] && ! grep -q 'location /chess/' "$NGINX_SITE_CONF"; then
-  echo "[deploy] Adding the chess routes to the web server..."
+  echo "[deploy] Adding the routes of the chess page to the web server..."
   listen_port="$(sed -n 's/^[[:space:]]*listen[[:space:]]\{1,\}\([0-9]\{1,\}\)[[:space:]]*default_server;.*/\1/p' "$NGINX_SITE_CONF" | head -1)"
   web_root="$(sed -n 's/^[[:space:]]*root[[:space:]]\{1,\}\([^;]*\);.*/\1/p' "$NGINX_SITE_CONF" | head -1)"
   # The lines that listen on a port besides the main one, such as the port

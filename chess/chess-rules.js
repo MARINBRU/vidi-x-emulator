@@ -1,10 +1,11 @@
 /**
  * The rules of chess, in the part that the puzzle page needs.
  *
- * Two places use this module. The browser draws the board with it and turns
- * the squares the visitor taps into moves, and the server decides whether a
- * move is legal and whether it is the move the puzzle wants. Both have to
- * agree on the rules, so there is only one copy of them.
+ * The browser uses this module for the whole puzzle: it draws the board
+ * with it, it turns the squares the visitor taps into moves, and it decides
+ * whether a move is legal and whether it is the move the puzzle wants. The
+ * rules are here in one place, so the board and the judgement of a move can
+ * never disagree.
  *
  * A board is an array of 64 squares. The first square is a8 and the last one
  * is h1, so the squares are held in the same order a FEN prints them in.

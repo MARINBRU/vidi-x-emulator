@@ -8,10 +8,13 @@ import { JSDOM } from 'jsdom';
 /**
  * The test of the whole page.
  *
- * The page, the service of the site and the stand-in for the API of Lichess
- * are all started here, and the page is played through the service. Nothing
- * of it is faked except the API of Lichess, because the real one cannot be
- * reached from the tests.
+ * The page and a stand-in for the API of Lichess are started here, and the
+ * page is played through the real code that asks Lichess. Nothing of it is
+ * faked except Lichess itself, because the real one cannot be reached from
+ * the tests.
+ *
+ * There is no service of the site any more. The page asks Lichess from the
+ * browser, so the site only has to send the page.
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -39,8 +42,11 @@ const PUZZLE = {
   },
 };
 
+const asked = [];
+
 const stub = http.createServer((request, response) => {
   const url = new URL(request.url, 'http://localhost');
+  asked.push(url.pathname);
   response.setHeader('Content-Type', 'application/json');
   if (url.pathname === '/api/puzzle/next') {
     response.end(JSON.stringify(PUZZLE));
@@ -51,21 +57,23 @@ const stub = http.createServer((request, response) => {
   response.end(JSON.stringify({ error: 'Not found' }));
 });
 
-let service = null;
-let serviceUrl = '';
-
 const dom = new JSDOM(html, { url: 'https://marinbrusic.from.hr/chess/' });
 
 global.window = dom.window;
 global.document = dom.window.document;
 global.HTMLElement = dom.window.HTMLElement;
 
-// The page asks the service of the site. Here the requests go straight to
-// it, without the web server in between. The real fetch is kept aside
-// first, or else the page would ask itself.
+// The page asks Lichess. Here the requests go to the stand-in instead of
+// to the real API, because the real one cannot be reached from the tests.
+// The real fetch is kept aside first, or else the page would ask itself.
 const realFetch = globalThis.fetch.bind(globalThis);
 global.fetch = (url, options = {}) =>
-  realFetch(String(url).replace('/chess/api', `${serviceUrl}/chess/api`), options);
+  realFetch(
+    String(url)
+      .replace('https://lichess.org', `http://127.0.0.1:${stub.address().port}`)
+      .replace('https://tablebase.lichess.org', `http://127.0.0.1:${stub.address().port}`),
+    options
+  );
 
 async function waitFor(check, tries = 200) {
   for (let attempt = 0; attempt < tries; attempt += 1) {
@@ -88,19 +96,10 @@ const F2 = 53;
 
 beforeAll(async () => {
   await new Promise((resolve) => stub.listen(0, '127.0.0.1', resolve));
-  process.env.CHESS_LICHESS_URL = `http://127.0.0.1:${stub.address().port}`;
-  process.env.CHESS_TABLEBASE_URL = `http://127.0.0.1:${stub.address().port}`;
-
-  const { createServer } = await import('../server.mjs');
-  service = createServer();
-  await new Promise((resolve) => service.listen(0, '127.0.0.1', resolve));
-  serviceUrl = `http://127.0.0.1:${service.address().port}`;
-
   await import('../app.js');
 });
 
 afterAll(async () => {
-  await new Promise((resolve) => service.close(resolve));
   await new Promise((resolve) => stub.close(resolve));
 });
 
@@ -112,6 +111,8 @@ describe('the whole chess page', () => {
     expect(document.getElementById('meta-themes').textContent).toContain('mateIn2');
     // The visitor plays the black side of this puzzle.
     expect(document.getElementById('status').textContent).toContain('Black');
+    // The puzzle was asked for from Lichess, and not from the site.
+    expect(asked).toContain('/api/puzzle/next');
   });
 
   it('tells the visitor that a move which is wrong is wrong', async () => {
@@ -149,5 +150,11 @@ describe('the whole chess page', () => {
     const status = document.getElementById('status');
     await waitFor(() => status.textContent.includes('solved'));
     expect(status.className).toContain('good');
+  });
+
+  it('asks the engines of Lichess for the move of the opponent', async () => {
+    // The cloud engine was asked, and it did not know the position, so the
+    // line of the puzzle was used.
+    expect(asked).toContain('/api/cloud-eval');
   });
 });
