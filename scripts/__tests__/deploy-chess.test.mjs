@@ -191,6 +191,38 @@ describe('the deploy of the chess page on a machine that does not have it', () =
     expect(calls).toContain('systemctl restart chess.service');
   });
 
+  it('puts a unit that is out of date right again', () => {
+    installFakeCommands();
+    const unit = path.join(workDir, 'chess.service');
+
+    // A unit that was written by an earlier version of the deploy script
+    // may point at a node that the service cannot run.
+    fs.writeFileSync(
+      unit,
+      '[Service]\nExecStart=/home/pi/.nvm/versions/node/v20.0.0/bin/node /opt/chess/server.mjs\n',
+    );
+
+    const result = runDeploy();
+    expect(result.status, result.stderr).toBe(0);
+
+    const text = fs.readFileSync(unit, 'utf8');
+    expect(text).not.toContain('/home/pi/.nvm');
+
+    // The program the unit runs has to be one that is really there.
+    const execStart = text.match(/^ExecStart=(\S+)/m);
+    expect(execStart).toBeTruthy();
+    expect(fs.existsSync(execStart[1])).toBe(true);
+
+    // The home folder is only hidden from the service when the program
+    // does not live there.
+    if (execStart[1].startsWith('/home/')) {
+      expect(text).toContain('ProtectHome=false');
+    } else {
+      expect(text).toContain('ProtectHome=true');
+    }
+    expect(fs.readFileSync(logFile, 'utf8')).toContain('systemctl daemon-reload');
+  });
+
   it('says when the service does not answer', () => {
     installFakeCommands();
     // The stand-in for the machine has no chess service running, so the
