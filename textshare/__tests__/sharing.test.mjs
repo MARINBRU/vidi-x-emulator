@@ -43,7 +43,7 @@ afterAll(async () => {
   await new Promise(resolve => server.close(resolve));
 });
 
-function openClient(kind, name, room) {
+function openClient(kind, name, room, deviceId) {
   const errors = [];
   const virtualConsole = new VirtualConsole();
   virtualConsole.on('jsdomError', error => errors.push(error.message));
@@ -75,6 +75,7 @@ function openClient(kind, name, room) {
   window.HTMLAnchorElement.prototype.click = function () {};
   window.localStorage.setItem('localshare_device_name', name);
   window.localStorage.setItem('localshare_custom_room', room);
+  if (deviceId) window.localStorage.setItem('localshare_device_id', deviceId);
   window.eval(kind === 'text' ? textScript : localScript);
   const client = { dom, window, document: window.document, sockets, downloads, errors, copied: () => copied };
   clients.push(client);
@@ -335,6 +336,93 @@ describe('TextShare and LocalShare', () => {
     }, { timeout: 10000, interval: 10 });
     expect([...text.errors, ...local.errors]).toEqual([]);
   }, 20000);
+
+  it('shows one computer once, however many pages of it are open', async () => {
+    const room = roomName();
+    const phone = openClient('text', 'Phone', room);
+    const local = openClient('local', 'My PC', room, 'dev-the-same-computer');
+    await ready(phone, ['My PC']);
+
+    // The same computer opens a second page of the site before the first
+    // one has gone. It is still one computer, and it is shown once.
+    const second = openClient('text', 'My PC', room, 'dev-the-same-computer');
+    await vi.waitFor(() => {
+      const rows = Array.from(phone.document.querySelectorAll('#devicesList .device'));
+      expect(rows.filter(row => row.textContent.includes('My PC'))).toHaveLength(1);
+    }, { timeout: 5000, interval: 10 });
+
+    // And it is still one computer after the first page has gone.
+    local.sockets[0].close();
+    await vi.waitFor(() => {
+      const rows = Array.from(phone.document.querySelectorAll('#devicesList .device'));
+      expect(rows.filter(row => row.textContent.includes('My PC'))).toHaveLength(1);
+    }, { timeout: 5000, interval: 10 });
+    expect(second.document.querySelector('#devicesList').textContent).not.toContain('My PC');
+    expect([...phone.errors, ...local.errors, ...second.errors]).toEqual([]);
+  });
+
+  it('gives the room the name of the browser it runs in', async () => {
+    const client = openClient('text', 'Alpha', roomName(), 'dev-the-browser');
+    await vi.waitFor(() => expect(client.sockets.length).toBeGreaterThan(0));
+    // The name goes with the connection, so the room knows the computer
+    // before the first message is sent.
+    expect(client.sockets[0].url).toContain('device=dev-the-browser');
+  });
+
+  it('keeps the name of a device when it comes back, and tells the room', async () => {
+    const room = roomName();
+    const observer = await openRaw('/textshare/ws?room=' + room);
+    const first = await openRaw('/textshare/ws?room=' + room + '&device=dev-the-computer');
+    first.socket.send(JSON.stringify({ type: 'hello', name: 'My PC' }));
+    await vi.waitFor(() => {
+      expect(latestPeers(observer).map(peer => peer.id)).toContain('dev-the-computer');
+    });
+    expect(latestPeers(observer)).toHaveLength(1);
+    expect(latestPeers(observer)[0].name).toBe('My PC');
+
+    // The computer comes back before the old socket is closed.
+    const second = await openRaw('/textshare/ws?room=' + room + '&device=dev-the-computer');
+    second.socket.send(JSON.stringify({ type: 'hello', name: 'My PC' }));
+    await vi.waitFor(() => expect(latestPeers(observer)).toHaveLength(1));
+    expect(latestPeers(observer)[0].name).toBe('My PC');
+
+    // And the old socket closes afterwards, which changes nothing.
+    first.socket.close();
+    await vi.waitFor(() => expect(latestPeers(observer)).toHaveLength(1));
+    expect(latestPeers(observer)[0].id).toBe('dev-the-computer');
+    expect(latestPeers(observer)[0].name).toBe('My PC');
+  });
+
+  it('tells the devices that are already there when a new device joins', async () => {
+    const room = roomName();
+    const observer = await openRaw('/textshare/ws?room=' + room);
+    expect(latestPeers(observer)).toHaveLength(0);
+
+    const joiner = await openRaw('/textshare/ws?room=' + room + '&device=dev-the-new-one');
+    joiner.socket.send(JSON.stringify({ type: 'hello', name: 'New Device' }));
+    await vi.waitFor(() => {
+      expect(latestPeers(observer).map(peer => peer.name)).toEqual(['New Device']);
+    });
+    // The device that is new is told about the one that was there first.
+    expect(latestPeers(joiner)).toHaveLength(1);
+  });
+
+  it('sends a message to the page of a computer that is open', async () => {
+    const room = roomName();
+    const sender = await openRaw('/textshare/ws?room=' + room);
+    const computer = await openRaw('/textshare/ws?room=' + room + '&device=dev-the-computer');
+    computer.socket.send(JSON.stringify({ type: 'hello', name: 'My PC' }));
+    await vi.waitFor(() => {
+      expect(latestPeers(sender).map(peer => peer.id)).toContain('dev-the-computer');
+    });
+
+    sender.socket.send(JSON.stringify({
+      type: 'text-share', targetId: 'dev-the-computer', text: 'for the computer',
+    }));
+    await vi.waitFor(() => {
+      expect(computer.messages.some(msg => msg.type === 'text-share' && msg.text === 'for the computer')).toBe(true);
+    });
+  });
 
   it('turns a large paste into its own scrollable block and copies it', async () => {
     const room = roomName();

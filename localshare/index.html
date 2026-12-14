@@ -422,6 +422,29 @@
         return 'Device';
       }
 
+      // The identity of this browser. It is kept in the browser and given
+      // to the room when the connection is opened, so the same computer is
+      // the same device however many pages of it are open, and however
+      // fast it comes and goes. Without it the room would show one
+      // computer twice.
+      function readDeviceId() {
+        let id = '';
+        try {
+          id = localStorage.getItem('localshare_device_id') || '';
+        } catch (e) {}
+        if (!/^[A-Za-z0-9_-]{6,64}$/.test(id)) {
+          id =
+            'dev-' +
+            (typeof crypto.randomUUID === 'function'
+              ? crypto.randomUUID()
+              : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2));
+          try {
+            localStorage.setItem('localshare_device_id', id);
+          } catch (e) {}
+        }
+        return id;
+      }
+
       function formatBytes(bytes) {
         if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
         if (bytes < 1024) return bytes + ' B';
@@ -455,6 +478,12 @@
         storedName ||
         myDeviceType + ' #' + Math.floor(100 + Math.random() * 900);
       let customRoom = localStorage.getItem('localshare_custom_room') || '';
+
+      // The name this browser has. It is kept in the browser, so the same
+      // computer is the same device when it opens a second page, or when
+      // it comes back before the old connection is closed. Without it the
+      // room would show the same computer twice.
+      const myDeviceId = readDeviceId();
 
       const deviceNameInput = document.getElementById('deviceNameInput');
       const saveNameBtn = document.getElementById('saveNameBtn');
@@ -500,8 +529,10 @@
         const basePath = location.pathname.startsWith('/localshare')
           ? '/localshare/ws'
           : '/ws';
-        const q = customRoom ? '?room=' + encodeURIComponent(customRoom) : '';
-        return proto + '//' + location.host + basePath + q;
+        const params = new URLSearchParams();
+        params.set('device', myDeviceId);
+        if (customRoom) params.set('room', customRoom);
+        return proto + '//' + location.host + basePath + '?' + params.toString();
       }
 
       function connectWs() {

@@ -85,6 +85,20 @@
       ? crypto.randomUUID()
       : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2));
   }
+  // The identity of this browser. It is kept in the browser and given to
+  // the room when the connection is opened, so the same computer is the
+  // same device however many pages of it are open, and however fast it
+  // comes and goes. Without it the room would show one computer twice.
+  function readDeviceId() {
+    let id = readSetting('localshare_device_id');
+    if (!/^[A-Za-z0-9_-]{6,64}$/.test(id)) {
+      id = 'dev-' + (typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2));
+      writeSetting('localshare_device_id', id);
+    }
+    return id;
+  }
   function showNotice(text, isError = false) {
     ui.notice.textContent = text;
     ui.notice.classList.toggle('error', isError);
@@ -117,6 +131,7 @@
   }
 
   const myDeviceType = deviceType();
+  const deviceId = readDeviceId();
   let myName = cleanDeviceName(readSetting('localshare_device_name')) ||
     myDeviceType + ' #' + Math.floor(100 + Math.random() * 900);
   let room = readSetting('localshare_custom_room').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 24);
@@ -332,6 +347,7 @@
   function wsUrl() {
     const url = new URL('/textshare/ws', location.href);
     url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    url.searchParams.set('device', deviceId);
     if (room) url.searchParams.set('room', room);
     return url.toString();
   }
@@ -407,10 +423,8 @@
           if (!isPeerOnline(peer.id)) peer.online = false;
         }
         for (const peer of peers) {
-          // A device that reconnects gets a new id; keep one tab per device.
-          for (const [id, known] of Array.from(knownPeers)) {
-            if (id !== peer.id && !known.online && known.name === peer.name) knownPeers.delete(id);
-          }
+          // A device keeps its name when it comes back, so it is the same
+          // entry and not a new one.
           knownPeers.set(peer.id, { ...peer, online: true });
         }
         ui.roomStatus.textContent = (msg.roomMode === 'custom' ? 'Room: ' : 'Automatic room: ') + (msg.roomId || '—');
