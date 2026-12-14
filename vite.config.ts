@@ -80,6 +80,14 @@ export default defineConfig({
     host: '0.0.0.0',
     port: 5173,
     allowedHosts: true,
+    proxy: {
+      // The requests of the sign-in page go to the service that holds the
+      // accounts, the same way the web server passes them on the machine.
+      '/login/api': {
+        target: 'http://127.0.0.1:3082',
+        changeOrigin: false,
+      },
+    },
   },
   preview: {
     host: '0.0.0.0',

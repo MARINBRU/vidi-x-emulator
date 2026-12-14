@@ -117,6 +117,10 @@ function runDeploy(extra = {}) {
       // take it off the machine that is faked here.
       VIDIX_CHESS_DIR: path.join(workDir, 'chess'),
       VIDIX_CHESS_UNIT: path.join(workDir, 'chess.service'),
+      // The sign-in service is installed by the deploy as well, so it
+      // stays inside the folder of the test and touches nothing else.
+      VIDIX_LOGIN_DIR: path.join(workDir, 'login'),
+      VIDIX_LOGIN_DATA: path.join(workDir, 'login-data'),
       // The search engines are not part of this test.
       INDEXNOW_DRYRUN: '1',
       // The programs of the test do not need much memory, and the machine

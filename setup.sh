@@ -196,6 +196,10 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now localshare.service
 sudo systemctl restart localshare.service
 
+# The sign-in service holds the accounts of the site. It listens on the
+# loopback interface of the machine and nowhere else.
+bash "$SCRIPT_DIR/scripts/login-service.sh" install
+
 # 6b. Take the chess service off the machine.
 #
 # The page asks Lichess from the browser now, so the service that used to

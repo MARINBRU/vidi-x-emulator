@@ -1,15 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { PAGES } from '../seo/pages.mjs';
 
 /**
- * The tests of the way the sign-in page is put on the site.
+ * The tests of the way the sign-in page and its service are put on the
+ * site.
  *
- * The page is a static page. There is no account service behind it, so
- * there is nothing to start, nothing to watch over, and no route to pass a
- * request on to. The page keeps what it can in the browser of the visitor.
+ * The page itself is a static page, like the others. The service behind it
+ * is not: it holds the accounts, so it runs on the machine that serves the
+ * site, and it listens on the loopback interface of that machine and
+ * nowhere else.
  */
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -21,10 +24,14 @@ const setup = read('setup.sh');
 const setupTermux = read('setup-termux.sh');
 const deploy = read('scripts', 'deploy.sh');
 const watchdog = read('scripts', 'watchdog.sh');
+const platform = read('scripts', 'platform.sh');
+const service = read('scripts', 'login-service.sh');
 const vite = read('vite.config.ts');
 
 /** The files the page is made of. */
 const PAGE_FILES = ['index.html', 'style.css', 'app.js'];
+/** The files the service is made of. */
+const SERVICE_FILES = ['server.mjs', 'accounts.mjs'];
 
 describe('the sign-in page in the repository', () => {
   it('holds the files that the page needs', () => {
@@ -33,65 +40,69 @@ describe('the sign-in page in the repository', () => {
     }
   });
 
-  it('holds no service of its own', () => {
-    // There is no account service, so there is nothing to run and nothing
-    // to install.
-    expect(fs.existsSync(path.join(repoRoot, 'login', 'server.mjs'))).toBe(false);
-    expect(watchdog).not.toMatch(/login/i);
+  it('holds the files that the service needs', () => {
+    for (const file of SERVICE_FILES) {
+      expect(fs.existsSync(path.join(repoRoot, 'login', file))).toBe(true);
+    }
   });
 
-  it('asks the site for nothing', () => {
-    // The page is static. It sends nothing to the site, and it has no
-    // address of the site in it at all.
+  it('asks the service of the site and nowhere else', () => {
     const app = read('login', 'app.js');
+    expect(app).toContain("const API = '/login/api'");
     expect(app).not.toContain('marinbrusic.from.hr');
-    expect(app).not.toContain('fetch(');
-  });
-
-  it('keeps the password nowhere', () => {
-    // The password goes into the form and nowhere else. It is not kept in
-    // the browser and it is not sent to the site.
-    const app = read('login', 'app.js');
+    // The page must not keep a password of its own.
     expect(app).not.toMatch(/localStorage\.setItem\([^)]*password/i);
-    expect(app).toContain('passwordInput.value = ');
   });
 });
 
-describe('the sign-in page on the Raspberry Pi', () => {
-  it('is only published as files', () => {
-    expect(setup).toContain('sudo mkdir -p /var/www/html/login');
-    expect(setup).toContain('login/{index.html,style.css,app.js}');
+describe('the sign-in service', () => {
+  it('is installed on the machine that serves the site', () => {
+    // The setup of both kinds of machine writes it, so that a machine that
+    // was set up before has it as well.
+    expect(setup).toContain('scripts/login-service.sh" install');
+    expect(setupTermux).toContain('scripts/login-service.sh" install');
+    expect(service).toContain('vidix-login');
   });
 
-  it('runs no service of its own', () => {
-    expect(setup).not.toMatch(/ExecStart=.*login/);
-    expect(setup).not.toMatch(/systemctl enable.*login/);
-  });
-});
-
-describe('the sign-in page on the phone', () => {
-  it('is only published as files', () => {
-    expect(setupTermux).toContain('mkdir -p "$WEB_ROOT/login"');
-    expect(setupTermux).toContain('login/{index.html,style.css,app.js}');
+  it('listens on the loopback interface of the machine and nowhere else', () => {
+    // The accounts are on the machine, so nothing outside it may reach
+    // them.
+    expect(read('login', 'server.mjs')).toContain("process.env.LOGIN_HOST || '127.0.0.1'");
+    expect(service).toContain('export LOGIN_HOST=127.0.0.1');
   });
 
-  it('runs no service of its own', () => {
-    // Termux has no systemd, so the script must not try to use it, and it
-    // must not put a runit service for the page there either.
-    expect(setupTermux).not.toMatch(/systemctl\s+(start|enable|restart)/);
-    expect(setupTermux).not.toMatch(/mkdir -p "\$SERVICE_DIR\/vidix-login"/);
-  });
-});
-
-describe('the deploy of the sign-in page', () => {
-  it('publishes the files of the page', () => {
-    expect(deploy).toContain('mkdir -p "$WEB_ROOT/login"');
+  it('keeps the database away from the web root', () => {
+    // The files of the page are published, the program of the service is
+    // not: it belongs in the place of the program of the machine.
     expect(deploy).toContain('login/{index.html,style.css,app.js}');
+    expect(deploy).not.toMatch(/WEB_ROOT"\/login\/\{[^}]*server\.mjs/);
+    expect(platform).toContain('VIDIX_LOGIN_DIR');
+    expect(platform).toContain('VIDIX_LOGIN_DATA');
   });
 
-  it('starts and stops no service', () => {
-    expect(deploy).not.toMatch(/systemctl (start|enable|restart) login/);
-    expect(deploy).not.toContain('vidix_restart_service login');
+  it('keeps the passwords out of the database', () => {
+    // What is written down is a hash, never the password itself.
+    const accounts = read('login', 'accounts.mjs');
+    expect(accounts).toContain('scryptSync');
+    expect(accounts).toContain('timingSafeEqual');
+  });
+
+  it('is looked after by the watchdog', () => {
+    expect(watchdog).toContain('vidix_restart_service login');
+    expect(watchdog).toContain('3082/login/api/health');
+  });
+});
+
+describe('the deploy of the sign-in service', () => {
+  it('publishes the program and puts the service to work', () => {
+    expect(deploy).toContain('scripts/login-service.sh" install');
+  });
+
+  it('keeps the accounts of the machine that are already there', () => {
+    // The database is not touched by the deploy. The accounts of the site
+    // must survive every publish.
+    expect(service).not.toMatch(/rm -rf .*login\.db/);
+    expect(service).not.toMatch(/rm -rf .*VIDIX_LOGIN_DATA/);
   });
 });
 
@@ -104,11 +115,8 @@ describe('the web server and the sign-in page', () => {
     expect(nginx).toMatch(/location \/login\/ \{[\s\S]*?try_files \$uri \$uri\/ \/login\/index\.html;/);
   });
 
-  it('sends no request of the page to a service', () => {
-    // The page asks nobody for anything, so the web server has nothing to
-    // pass on.
-    const proxies = nginx.match(/proxy_pass[^;]+;/g) || [];
-    expect(proxies.join(' ')).not.toMatch(/login/i);
+  it('passes the requests of the page to the service', () => {
+    expect(nginx).toMatch(/location \/login\/api\/ \{[\s\S]*?proxy_pass http:\/\/127\.0\.0\.1:3082\/login\/api\//);
   });
 
   it('carries the version of the template', () => {
@@ -134,5 +142,18 @@ describe('the place of the sign-in page on the site', () => {
     expect(vite).toContain("'/login/': ['login/index.html'");
     expect(vite).toContain("'/login/style.css': ['login/style.css'");
     expect(vite).toContain("'/login/app.js': ['login/app.js'");
+  });
+});
+
+describe('the name of the service', () => {
+  it('is the same on both kinds of machine', () => {
+    // The callers use the short name, and the helper knows the real one.
+    const names = spawnSync(
+      'bash',
+      ['-c', `source ${path.join(repoRoot, 'scripts', 'platform.sh')} && vidix_service_name login`],
+      { encoding: 'utf8' },
+    );
+    expect(names.status).toBe(0);
+    expect(names.stdout.trim()).toBe('vidix-login');
   });
 });

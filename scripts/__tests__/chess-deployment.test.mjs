@@ -109,14 +109,15 @@ describe('the web server and the chess page', () => {
     expect(nginx).toMatch(/location \/chess\/api\/ \{\s*return 404;/);
   });
 
-  it('does not send the rest of the site anywhere but the relay', () => {
-    // Only the addresses of the relay and of the text sharing are
-    // proxies. Everything else is a plain file of the web root, and none of
-    // them has anything to do with chess.
+  it('does not send the rest of the site anywhere but the relay and the sign-in service', () => {
+    // Only the addresses of the relay, of the text sharing and of the
+    // sign-in service are proxies. Everything else is a plain file of the
+    // web root, and none of them has anything to do with chess.
     const proxies = nginx.match(/proxy_pass[^;]+;/g) || [];
-    expect(proxies).toHaveLength(2);
+    expect(proxies).toHaveLength(3);
     expect(proxies.join(' ')).toContain('3080/localshare/ws');
     expect(proxies.join(' ')).toContain('3080/textshare/ws');
+    expect(proxies.join(' ')).toContain('3082/login/api/');
     expect(proxies.join(' ')).not.toMatch(/chess/i);
   });
 });

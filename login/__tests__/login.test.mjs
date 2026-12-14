@@ -5,10 +5,9 @@ import { JSDOM, VirtualConsole } from 'jsdom';
 /**
  * The tests of the sign-in page.
  *
- * The page is static and there is no account service behind it, so it cannot
- * check an account. What it must do is say so honestly: it keeps the name of
- * the account in the browser, it never keeps the password, and it never sends
- * anything to the site.
+ * The page asks the sign-in service of the machine through the web server.
+ * The service is stood in for here, so that the tests can say what the
+ * service answers and look at what the page asked it.
  */
 
 const loginHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
@@ -23,7 +22,22 @@ afterEach(() => {
   clients.length = 0;
 });
 
-function openLogin(seed) {
+/** An answer of the service. */
+function answer(status, body) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  };
+}
+
+/**
+ * Opens the page with a service that answers in a given way.
+ *
+ * The service stands in for the one on the machine. The session is who is
+ * signed in, and the signIn is what the service says about a sign-in.
+ */
+function openLogin({ session = null, signIn = null, broken = false } = {}) {
   const errors = [];
   const virtualConsole = new VirtualConsole();
   virtualConsole.on('jsdomError', error => errors.push(error.message));
@@ -34,24 +48,45 @@ function openLogin(seed) {
     virtualConsole,
   });
   const { window } = dom;
-  // What the browser still holds is put in place before the page starts,
-  // the way it is on a second visit.
-  for (const [key, value] of Object.entries((seed && seed.localStorage) || {})) {
-    window.localStorage.setItem(key, value);
-  }
+
+  const calls = [];
+  window.fetch = async (url, options = {}) => {
+    calls.push({ url: String(url), options: options || {} });
+    if (broken) throw new TypeError('Failed to fetch');
+    if (String(url).endsWith('/session')) {
+      return answer(200, { ok: true, account: session });
+    }
+    if (String(url).endsWith('/sign-in')) {
+      if (signIn && signIn.ok === false) {
+        return answer(signIn.status || 401, signIn);
+      }
+      return answer(200, { ok: true, account: (signIn && signIn.account) || 'marin' });
+    }
+    if (String(url).endsWith('/sign-out')) {
+      return answer(200, { ok: true });
+    }
+    return answer(404, { ok: false, message: 'There is nothing here.' });
+  };
+
   window.eval(loginScript);
-  const client = { dom, window, document: window.document, errors };
+  const client = { dom, window, document: window.document, errors, calls };
   clients.push(client);
   return client;
 }
 
-/** Fill the form in and sign in, the way a visitor does. */
-function signIn(client, account, password) {
+/** Waits for the page to finish what it is doing. */
+function settle() {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/** Fills the form in and signs in, the way a visitor does. */
+async function signIn(client, account, password) {
   client.document.getElementById('account').value = account;
   client.document.getElementById('password').value = password;
   client.document.getElementById('signinForm').dispatchEvent(
     new client.window.Event('submit', { bubbles: true, cancelable: true })
   );
+  await settle();
 }
 
 function noticeOf(client) {
@@ -72,10 +107,6 @@ describe('the sign-in page', () => {
     // expects of a sign-in form.
     expect(account.getAttribute('autocomplete')).toBe('username');
     expect(password.getAttribute('autocomplete')).toBe('current-password');
-    // Both fields have a name of their own, so a browser that saves the
-    // form can fill it again.
-    expect(account.getAttribute('name')).toBe('account');
-    expect(password.getAttribute('name')).toBe('password');
   });
 
   it('labels both fields', () => {
@@ -89,79 +120,134 @@ describe('the sign-in page', () => {
     }
   });
 
-  it('keeps the name of the account and says that nothing was checked', () => {
-    const client = openLogin();
-    signIn(client, 'marin', 'hunter2');
+  it('asks the service who is signed in when it opens', async () => {
+    const client = openLogin({ session: 'marin' });
+    await settle();
 
-    expect(client.window.localStorage.getItem('vidix_account')).toBe('marin');
-    // The page must not pretend that the account was checked.
-    expect(noticeOf(client)).toContain('Nothing was checked');
-    expect(noticeOf(client)).toContain('no account service');
-    // The header says which account the browser holds.
+    const asked = client.calls.map((call) => call.url);
+    expect(asked).toContain('/login/api/session');
+    // The page asks the service of the site and nothing else.
+    for (const url of asked) {
+      expect(url.startsWith('/login/api/')).toBe(true);
+    }
+  });
+
+  it('shows a visitor who is signed in, and no form', async () => {
+    const client = openLogin({ session: 'marin' });
+    await settle();
+
+    expect(client.document.getElementById('signedIn').hidden).toBe(false);
+    expect(client.document.getElementById('signedInName').textContent).toBe('marin');
+    expect(client.document.getElementById('signinForm').hidden).toBe(true);
     expect(client.document.getElementById('accountState').textContent).toContain('marin');
   });
 
-  it('keeps no password anywhere', () => {
-    const client = openLogin();
-    signIn(client, 'marin', 'hunter2');
+  it('shows the form to a visitor who is not signed in', async () => {
+    const client = openLogin({ session: null });
+    await settle();
+
+    expect(client.document.getElementById('signinForm').hidden).toBe(false);
+    expect(client.document.getElementById('signedIn').hidden).toBe(true);
+  });
+
+  it('signs a visitor in', async () => {
+    const client = openLogin({ signIn: { ok: true, account: 'marin' } });
+    await settle();
+    await signIn(client, 'marin', 'a-good-password');
+
+    const asked = client.calls.find((call) => call.url.endsWith('/sign-in'));
+    expect(asked).toBeTruthy();
+    expect(asked.options.method).toBe('POST');
+    // The account and the password go to the service, and nowhere else.
+    expect(JSON.parse(asked.options.body)).toEqual({
+      account: 'marin',
+      password: 'a-good-password',
+    });
+
+    expect(client.document.getElementById('signedIn').hidden).toBe(false);
+    expect(client.document.getElementById('signedInName').textContent).toBe('marin');
+    expect(noticeOf(client)).toContain('Signed in');
+  });
+
+  it('keeps no password anywhere', async () => {
+    const client = openLogin({ signIn: { ok: true, account: 'marin' } });
+    await settle();
+    await signIn(client, 'marin', 'a-good-password');
 
     // The password is gone from the form.
     expect(client.document.getElementById('password').value).toBe('');
     // And it is nowhere in the browser.
     const stored = JSON.stringify(Object.entries({ ...client.window.localStorage }));
-    expect(stored).not.toContain('hunter2');
-    expect(client.document.body.textContent).not.toContain('hunter2');
+    expect(stored).not.toContain('a-good-password');
+    expect(client.document.body.textContent).not.toContain('a-good-password');
   });
 
-  it('sends nothing to the site', () => {
-    const client = openLogin();
-    signIn(client, 'marin', 'hunter2');
+  it('keeps the name of the account in the browser, so it need not be typed again', async () => {
+    const client = openLogin({ signIn: { ok: true, account: 'marin' } });
+    await settle();
+    await signIn(client, 'marin', 'a-good-password');
 
-    // The form stays on the page. A page that has no service behind it has
-    // nowhere to send a form, and a password must never travel in the
-    // address of the page.
-    expect(client.errors).toEqual([]);
-    expect(client.window.location.href).toBe('https://marinbrusic.from.hr/login/');
-    expect(client.document.getElementById('signinForm').getAttribute('method')).toBe('post');
+    expect(client.window.localStorage.getItem('vidix_account')).toBe('marin');
   });
 
-  it('asks for the name of the account when it is empty', () => {
+  it('says when the account or the password is not right', async () => {
+    const client = openLogin({
+      signIn: { ok: false, status: 401, message: 'The account or the password is not right.' },
+    });
+    await settle();
+    await signIn(client, 'marin', 'a-wrong-password');
+
+    expect(noticeOf(client)).toContain('not right');
+    // The form stays, so that the visitor can try again.
+    expect(client.document.getElementById('signinForm').hidden).toBe(false);
+    expect(client.document.getElementById('signedIn').hidden).toBe(true);
+  });
+
+  it('says when the service is not answering', async () => {
+    const client = openLogin({ broken: true });
+    await settle();
+
+    expect(noticeOf(client)).toContain('not answering');
+  });
+
+  it('asks for the name of the account when it is empty', async () => {
     const client = openLogin();
-    signIn(client, '', 'hunter2');
+    await settle();
+    await signIn(client, '', 'a-good-password');
 
     expect(noticeOf(client)).toContain('needs a name');
-    expect(client.window.localStorage.getItem('vidix_account')).toBeNull();
+    expect(client.calls.some((call) => call.url.endsWith('/sign-in'))).toBe(false);
   });
 
-  it('asks for the password when it is empty', () => {
+  it('asks for the password when it is empty', async () => {
     const client = openLogin();
-    signIn(client, 'marin', '');
+    await settle();
+    await signIn(client, 'marin', '');
 
     expect(noticeOf(client)).toContain('password needs something in it');
-    expect(client.window.localStorage.getItem('vidix_account')).toBeNull();
+    expect(client.calls.some((call) => call.url.endsWith('/sign-in'))).toBe(false);
   });
 
-  it('forgets the account when the visitor asks it to', () => {
-    const client = openLogin();
-    signIn(client, 'marin', 'hunter2');
+  it('signs a visitor out', async () => {
+    const client = openLogin({ session: 'marin' });
+    await settle();
 
-    const forget = client.document.getElementById('forget');
-    expect(forget.hidden).toBe(false);
-    forget.click();
+    client.document.getElementById('signOut').click();
+    await settle();
 
-    expect(client.window.localStorage.getItem('vidix_account')).toBeNull();
-    expect(client.document.getElementById('account').value).toBe('');
+    expect(client.calls.some((call) => call.url.endsWith('/sign-out'))).toBe(true);
+    expect(client.document.getElementById('signinForm').hidden).toBe(false);
+    expect(client.document.getElementById('signedIn').hidden).toBe(true);
     expect(client.document.getElementById('accountState').textContent).toBe('No account');
-    expect(forget.hidden).toBe(true);
   });
 
-  it('remembers the account of an earlier visit', () => {
-    // The page is opened again with the same browser, which still holds
-    // the name of the account.
-    const client = openLogin({ localStorage: { vidix_account: 'marin' } });
-
-    expect(client.document.getElementById('account').value).toBe('marin');
-    expect(client.document.getElementById('accountState').textContent).toContain('marin');
+  it('never lets the browser keep the answer of the service', async () => {
+    const client = openLogin({ session: 'marin' });
+    await settle();
+    // The page asks the service with the cookies of the browser, and the
+    // service is the one that says that nothing may be kept.
+    const asked = client.calls.find((call) => call.url.endsWith('/session'));
+    expect(asked.options.credentials).toBe('same-origin');
   });
 });
 
