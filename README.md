@@ -180,11 +180,37 @@ To see what the browser asks, open the developer tools of the browser, go to the
 
 `/login/` is the sign-in page of the site. It asks for an account and a password, and it looks like the rest of the site: warm paper and ink, the same colours and the same panels as TextShare, and nothing on it that shouts.
 
-There is no account service behind the page yet, so an account cannot be checked. The page says that plainly instead of pretending otherwise. It keeps the name of the account in the browser of the visitor, it never keeps the password, and it says that nothing was checked. The page is there so that the accounts have a place to live, and so that the way of signing in is settled before there is something to sign in to. Nothing on the site asks for an account for now, and every page works the same with or without it.
+Nothing on the site asks for an account for now, and every page works the same with or without one. The page and the service behind it are there so that the accounts have a place to live, and so that the way of signing in is settled before there is something to sign in to.
 
-The page is static like the others, so it is published with the rest of the site and nothing has to run for it: no service, no port, no route that passes a request on. It is not in the sitemap, and it tells the search engines not to index it, because it is not a page of the site yet.
+### The service that holds the accounts
 
-When there is an account service, this is the place where its answer goes. The password is not kept in the browser now, and it is not sent anywhere, so that is where the change has to be made.
+The page itself is a plain file, like the other pages. The accounts are held by a small service that runs on the machine that serves the site — on the phone that is inside the Termux prefix, and on the Raspberry Pi it is `/opt/login`. It listens on the loopback interface of the machine and nowhere else, so nothing outside the machine can reach it; the web server is the one that passes the requests of the page to it.
+
+The accounts are in one SQLite file. On the phone it is `$PREFIX/var/lib/vidix/login.db`, and on the Raspberry Pi it is `/var/lib/vidix/login.db`. The file belongs to the user that runs the service and to nobody else.
+
+A password is never written down. What is kept is a hash of it, made with scrypt and a salt of its own, and the hash is all there is to compare a password with. The session that follows is a cookie with `HttpOnly` and `SameSite=Lax`, so a page on another site cannot make the browser of a visitor sign in or sign out, and only a hash of the number in the cookie is written down, so a copy of the database is no good to sign in with.
+
+An address that tries ten wrong passwords is turned away for a quarter of an hour.
+
+### Making an account
+
+There is no sign-up on the site, on purpose: an account is made on the machine, by the person who owns it. On the phone:
+
+```bash
+node $PREFIX/var/lib/vidix/login/accounts.mjs add marin
+```
+
+The command asks for the password twice, without showing it. The other commands of it are `list`, `password <account>` and `remove <account>`. The same commands work on the Raspberry Pi, with `/opt/login/accounts.mjs`.
+
+### What the deploy does with it
+
+`bash scripts/deploy.sh` publishes the page, puts the program of the service in place and starts the service again. The database is not touched, so the accounts of the site survive every publish. The watchdog looks after the service the way it looks after the relay, and restarts it when it stops answering.
+
+The phone holds the accounts of the site, so the file is worth keeping a copy of. A phone can be wiped, and with it the accounts:
+
+```bash
+cp $PREFIX/var/lib/vidix/login.db ~/login-backup.db
+```
 
 ## Search engines
 
@@ -295,7 +321,8 @@ Everything it needs is an official Termux package, so nothing is compiled by han
 ```bash
 curl -s http://localhost:8080/ | head -5
 curl -s -o /dev/null -w 'login %{http_code}\n' http://localhost:8080/login/
-sv status vidix-nginx vidix-localshare vidix-cloudflared crond
+curl -s http://localhost:8080/login/api/health
+sv status vidix-nginx vidix-localshare vidix-login vidix-cloudflared crond
 cat $PREFIX/var/log/sv/vidix-nginx/current
 crontab -l
 ```

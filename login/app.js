@@ -1,19 +1,24 @@
 /*
  * The sign-in page.
  *
- * There is no account service behind the page yet, so an account cannot be
- * checked. The page does the honest thing instead of pretending: it keeps
- * the name of the account in this browser, it never keeps the password, and
- * it says plainly that nothing was checked. When there is a service to sign
- * in to, this is the place where its answer goes.
+ * The page asks the sign-in service of the machine through the web server,
+ * and the service holds the accounts. The service is at the same address as
+ * the page, so the browser sends the session cookie with every request.
+ *
+ * The name of the account is also kept in this browser, so that the visitor
+ * does not have to type it again. It is only the name: the password is
+ * never kept anywhere.
  */
 
+const API = '/login/api';
 const ACCOUNT_KEY = 'vidix_account';
 
 const form = document.getElementById('signinForm');
 const accountInput = document.getElementById('account');
 const passwordInput = document.getElementById('password');
-const forgetButton = document.getElementById('forget');
+const signedInBox = document.getElementById('signedIn');
+const signedInName = document.getElementById('signedInName');
+const signOutButton = document.getElementById('signOut');
 const notice = document.getElementById('notice');
 const accountState = document.getElementById('accountState');
 
@@ -44,71 +49,118 @@ function rememberAccount(name) {
   }
 }
 
-/** Take the name of the account out of this browser. */
-function forgetAccount() {
+/**
+ * Ask the service something.
+ *
+ * The answer comes back as a piece of JSON. A service that is not there is
+ * not an error of the page, so it is reported in words the visitor can read.
+ */
+async function ask(path, options = {}) {
+  let response;
   try {
-    window.localStorage.removeItem(ACCOUNT_KEY);
+    response = await fetch(API + path, {
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      ...options,
+    });
   } catch (error) {
-    // Nothing to do: there is nothing to forget then.
+    return { ok: false, message: 'The sign-in service is not answering.' };
   }
+
+  let body = {};
+  try {
+    body = await response.json();
+  } catch (error) {
+    body = {};
+  }
+
+  if (!response.ok && !body.message) {
+    return { ok: false, message: 'The sign-in service answered with an error.' };
+  }
+  return { ok: response.ok && body.ok !== false, ...body };
 }
 
-/** Show in the header which account this browser holds. */
-function showAccount(name) {
-  if (name) {
-    accountState.textContent = 'Account: ' + name;
-    accountState.className = 'account-state known';
-    forgetButton.hidden = false;
+/** Show who is signed in, and hide the form. */
+function showSignedIn(account) {
+  signedInName.textContent = account;
+  signedInBox.hidden = false;
+  form.hidden = true;
+  accountState.textContent = 'Account: ' + account;
+  accountState.className = 'account-state known';
+}
+
+/** Show the form again, for somebody who is not signed in. */
+function showSignedOut() {
+  signedInBox.hidden = true;
+  form.hidden = false;
+  accountState.textContent = 'No account';
+  accountState.className = 'account-state';
+}
+
+/** Ask the service who is signed in, and show it. */
+async function showSession() {
+  const answer = await ask('/session');
+  if (!answer.ok && answer.message) {
+    say(answer.message, 'bad');
+    return;
+  }
+  if (answer.account) {
+    showSignedIn(answer.account);
   } else {
-    accountState.textContent = 'No account';
-    accountState.className = 'account-state';
-    forgetButton.hidden = true;
+    showSignedOut();
   }
 }
 
-form.addEventListener('submit', (event) => {
-  // The page is static, so there is nowhere to send the form to. The
-  // answer of the site stays in the browser.
+form.addEventListener('submit', async (event) => {
   event.preventDefault();
 
-  const name = accountInput.value.trim();
+  const account = accountInput.value.trim();
   const password = passwordInput.value;
 
-  if (!name) {
+  if (!account) {
     say('The account needs a name.', 'bad');
     accountInput.focus();
     return;
   }
-
   if (!password) {
     say('The password needs something in it.', 'bad');
     passwordInput.focus();
     return;
   }
 
-  // The password is not kept and it is not sent anywhere. Only the name of
-  // the account stays, in this browser.
+  const answer = await ask('/sign-in', {
+    method: 'POST',
+    body: JSON.stringify({ account, password }),
+  });
+
+  // The password is not kept, whether the sign-in worked or not.
   passwordInput.value = '';
-  rememberAccount(name);
-  showAccount(name);
-  say(
-    'Nothing was checked, because there is no account service yet. The name of the account ' +
-      'is kept in this browser until there is something to check it against.',
-    'good'
-  );
+
+  if (!answer.ok) {
+    say(answer.message || 'The account or the password is not right.', 'bad');
+    return;
+  }
+
+  rememberAccount(answer.account || account);
+  showSignedIn(answer.account || account);
+  say('Signed in.', 'good');
 });
 
-forgetButton.addEventListener('click', () => {
-  forgetAccount();
-  accountInput.value = '';
-  showAccount('');
-  say('The name of the account is forgotten. The password was never kept.');
+signOutButton.addEventListener('click', async () => {
+  const answer = await ask('/sign-out', { method: 'POST' });
+  if (!answer.ok && answer.message) {
+    say(answer.message, 'bad');
+    return;
+  }
+  showSignedOut();
+  say('Signed out.');
 });
 
-// A browser that still knows the account shows it right away, so that the
-// visitor does not have to type the name again.
+// A browser that still knows the name of the account shows it right away,
+// so that the visitor does not have to type it again.
 const known = rememberedAccount();
 if (known) {
   accountInput.value = known;
-  showAccount(known);
 }
+
+showSession();

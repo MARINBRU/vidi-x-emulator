@@ -292,6 +292,10 @@ exec $PREFIX/bin/node $APP_DIR/server.mjs
 EOF
 chmod 700 "$SERVICE_DIR/vidix-localshare/run"
 
+# The sign-in service holds the accounts of the site. It listens on the
+# loopback interface of the phone and nowhere else.
+bash "$SCRIPT_DIR/scripts/login-service.sh" install
+
 # The chess service used to run on the phone as well. The page asks Lichess
 # from the browser now, so the service is not needed. A phone that was set up
 # before still has it, so it is taken off here.

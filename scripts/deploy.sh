@@ -98,10 +98,16 @@ as_root cp "$REPO_DIR"/htmlstudio/{index.html,style.css,app.js} "$WEB_ROOT/htmls
 as_root mkdir -p "$WEB_ROOT/chess"
 as_root cp "$REPO_DIR"/chess/{index.html,style.css,app.js,chess-rules.js,lichess.js,themes.js} "$WEB_ROOT/chess/"
 
-# The sign-in page is a static page as well. There is no account service
-# behind it, so there is nothing to start or to wait for.
+# The sign-in page itself is a static page, like the others.
 as_root mkdir -p "$WEB_ROOT/login"
 as_root cp "$REPO_DIR"/login/{index.html,style.css,app.js} "$WEB_ROOT/login/"
+
+# The service behind it holds the accounts. The program is put in place and
+# the service is told to run it again. The accounts themselves are in a
+# database of their own, which this does not touch.
+echo "[deploy] Publishing the sign-in service..."
+bash "$REPO_DIR/scripts/login-service.sh" install || \
+  echo "[deploy] The sign-in service could not be installed." >&2
 
 as_root cp "$REPO_DIR/site/home.html" "$WEB_ROOT/index.html"
 as_root cp "$REPO_DIR/dist-seo/sitemap.xml" "$WEB_ROOT/sitemap.xml"

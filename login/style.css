@@ -91,6 +91,9 @@ button.ghost:hover:not(:disabled) { color: var(--text); background: var(--panel-
 .hint { color: var(--muted); font-size: 12px; margin-top: 10px; }
 .notes p + p { margin-top: 10px; }
 .notes .hint { color: var(--muted); font-size: 12px; }
+.signed-in { display: grid; gap: 10px; justify-items: start; }
+.signed-in p { color: var(--muted); }
+.signed-in strong { color: var(--text); }
 .notice { min-height: 1.5em; margin-top: 12px; font-size: 13px; color: var(--muted); }
 .notice:empty { display: none; }
 .notice.good { color: var(--accent); }

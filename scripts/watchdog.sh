@@ -18,6 +18,7 @@ source "$SCRIPT_DIR/platform.sh"
 
 LOG_FILE="${VIDIX_WATCHDOG_LOG:-$VIDIX_LOG_DIR/vidix-watchdog.log}"
 RELAY_URL="${VIDIX_WATCHDOG_RELAY_URL:-http://127.0.0.1:3080/health}"
+LOGIN_URL="${VIDIX_WATCHDOG_LOGIN_URL:-http://127.0.0.1:3082/login/api/health}"
 SITE_URL="${VIDIX_WATCHDOG_SITE_URL:-http://127.0.0.1:$VIDIX_HTTP_PORT/}"
 
 # Only one copy of the watchdog runs at a time.
@@ -110,6 +111,18 @@ if curl -fsS --max-time 10 "$RELAY_URL" >/dev/null 2>&1; then
 else
   log "The relay is not answering. Restarting it."
   vidix_restart_service localshare 2>/dev/null || log "Could not restart the relay."
+fi
+
+# The sign-in service holds the accounts. If it stopped answering, the
+# sign-in page cannot ask it anything, so it is restarted. A machine that
+# does not have the service is not broken, so nothing is said about it.
+if vidix_service_installed login; then
+  if curl -fsS --max-time 10 "$LOGIN_URL" >/dev/null 2>&1; then
+    log "The sign-in service is answering."
+  else
+    log "The sign-in service is not answering. Restarting it."
+    vidix_restart_service login 2>/dev/null || log "Could not restart the sign-in service."
+  fi
 fi
 
 # The web server has to answer as well.

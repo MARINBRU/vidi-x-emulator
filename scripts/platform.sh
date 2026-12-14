@@ -36,6 +36,18 @@ else
 fi
 export VIDIX_PLATFORM VIDIX_WEB_ROOT VIDIX_LOG_DIR VIDIX_APP_DIR
 
+# The sign-in service lives in a folder of its own, and its database in
+# another one. The program is replaced every time the site is published, and
+# the database must not be, so the two are kept apart.
+if [[ "$VIDIX_PLATFORM" == "termux" ]]; then
+  : "${VIDIX_LOGIN_DIR:=$PREFIX/var/lib/vidix/login}"
+  : "${VIDIX_LOGIN_DATA:=$PREFIX/var/lib/vidix}"
+else
+  : "${VIDIX_LOGIN_DIR:=/opt/login}"
+  : "${VIDIX_LOGIN_DATA:=/var/lib/vidix}"
+fi
+export VIDIX_LOGIN_DIR VIDIX_LOGIN_DATA
+
 # The configuration of the web server. On Linux it is the file that the
 # package of nginx reads, and on the phone it is the file that the main
 # configuration of nginx includes.
@@ -106,13 +118,17 @@ vidix_service_name() {
   if [[ "$VIDIX_PLATFORM" == "termux" ]]; then
     case "$name" in
       localshare) echo "vidix-localshare" ;;
+      login) echo "vidix-login" ;;
       chess) echo "vidix-chess" ;;
       deploy-hook) echo "vidix-deploy-hook" ;;
       nginx) echo "vidix-nginx" ;;
       *) echo "$name" ;;
     esac
   else
-    echo "$name"
+    case "$name" in
+      login) echo "vidix-login" ;;
+      *) echo "$name" ;;
+    esac
   fi
 }
 
@@ -161,6 +177,21 @@ vidix_service_running() {
     sv status "$name" >/dev/null 2>&1
   else
     systemctl is-active --quiet "${name}.service"
+  fi
+}
+
+# vidix_service_installed tells whether a service is on the machine.
+#
+# It is not the same question as whether the service is running: a service
+# that was never installed is not broken, and nothing has to be done about
+# it.
+vidix_service_installed() {
+  local name
+  name="$(vidix_service_name "$1")"
+  if [[ "$VIDIX_PLATFORM" == "termux" ]]; then
+    [[ -d "$VIDIX_SERVICE_DIR/$name" ]]
+  else
+    systemctl list-unit-files "${name}.service" >/dev/null 2>&1
   fi
 }
 
