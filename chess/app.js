@@ -84,11 +84,17 @@ const state = {
   nextSolver: 0,
 };
 
-/** The square that sits in a row and a column of the board as it is shown. */
+/**
+ * The square that sits in a row and a column of the board as it is shown.
+ *
+ * The board is shown from the side of the visitor. A visitor who plays
+ * black sees the board the way black sees it: the h-file on the left and
+ * the eighth rank at the top, and not the board turned upside down.
+ */
 function squareAt(row, column) {
   return state.orientation === 'white'
     ? row * 8 + column
-    : (7 - row) * 8 + (7 - column);
+    : row * 8 + (7 - column);
 }
 
 /** The colour of a square, for the light and the dark ones. */
@@ -185,6 +191,7 @@ function selectSquare(index) {
     return;
   }
 
+  closePromotion();
   state.selected = index;
   state.targets = new Map();
   for (const move of generateLegalMoves(state.position)) {
@@ -197,6 +204,7 @@ function selectSquare(index) {
 
 /** Forget the piece that was picked up. */
 function clearSelection() {
+  closePromotion();
   state.selected = -1;
   state.targets = new Map();
   render();
@@ -232,12 +240,25 @@ function wrongMoveMessage(expected) {
 async function playMove(from, to, promotion = '') {
   if (state.busy || state.finished) return;
 
-  const move = state.targets.get(to);
+  let move = state.targets.get(to);
   if (!move) return;
 
-  if (move.promotion && !promotion) {
-    askForPromotion(to);
-    return;
+  if (move.promotion) {
+    if (!promotion) {
+      // A pawn that has reached the last rank may become any of four
+      // pieces, and the visitor is asked which one it is to be.
+      askForPromotion(from, to);
+      return;
+    }
+    // The page keeps one move for every square a piece may be moved to,
+    // and for a promotion that is only one of the four. The one that is
+    // played is the one the visitor chose.
+    const chosen = generateLegalMoves(state.position).find(
+      (other) =>
+        other.from === from && other.to === to && other.promotion === promotion
+    );
+    if (!chosen) return;
+    move = chosen;
   }
 
   const uci = moveToUci(move);
@@ -319,24 +340,33 @@ function shake(index) {
   setTimeout(() => square.classList.remove('wrong'), 400);
 }
 
-/** Let the visitor choose what a pawn becomes. */
-function askForPromotion(target) {
+/** Take the choice of a piece away, if it is on the screen. */
+function closePromotion() {
   const existing = document.querySelector('.promotion');
   if (existing) existing.remove();
+}
+
+/** Let the visitor choose what a pawn becomes. */
+function askForPromotion(from, target) {
+  closePromotion();
 
   const box = document.createElement('div');
   box.className = 'promotion';
   box.setAttribute('role', 'group');
   box.setAttribute('aria-label', 'Choose the piece');
 
+  // The pieces are shown in the colour of the pawn that is to become one
+  // of them.
+  const pawn = state.position.board[from] || '';
+  const white = pawn === pawn.toUpperCase();
+
   for (const piece of ['q', 'r', 'b', 'n']) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = GLYPHS[piece];
+    button.textContent = GLYPHS[white ? piece.toUpperCase() : piece];
     button.setAttribute('aria-label', `a ${PIECE_NAMES[piece.toUpperCase()]}`);
     button.addEventListener('click', () => {
-      const from = state.selected;
-      box.remove();
+      closePromotion();
       playMove(from, target, piece);
     });
     box.appendChild(button);
@@ -345,14 +375,25 @@ function askForPromotion(target) {
   const shell = board.parentElement;
   shell.appendChild(box);
 
-  // The box is put over the square the pawn goes to.
+  // The box is put over the square the pawn goes to, in the middle of it,
+  // so that it does not hide the pawn that is to become one of them.
   const square = board.querySelector(`.square[data-index="${target}"]`);
   if (square) {
     const shellBox = shell.getBoundingClientRect();
     const squareBox = square.getBoundingClientRect();
-    box.style.left = `${squareBox.left - shellBox.left}px`;
-    box.style.top = `${squareBox.top - shellBox.top}px`;
+    const boxBox = box.getBoundingClientRect();
+    box.style.left = `${
+      squareBox.left - shellBox.left + (squareBox.width - boxBox.width) / 2
+    }px`;
+    box.style.top = `${
+      squareBox.top - shellBox.top + (squareBox.height - boxBox.height) / 2
+    }px`;
   }
+
+  // The first piece is picked up, so that the box can be used from the
+  // keyboard as well.
+  const first = box.querySelector('button');
+  if (first) first.focus();
 }
 
 /** Put what is known about the puzzle under the board. */
