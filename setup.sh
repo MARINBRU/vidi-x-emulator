@@ -88,7 +88,7 @@ npm run build
 node "$SCRIPT_DIR/scripts/seo/build-sitemap.mjs" "$SCRIPT_DIR/dist-seo"
 
 # 5. Deploy VIDI X Emulator to /var/www/html/vidix-emulator
-echo "[5/8] Deploying /vidix-emulator, /localshare, /textshare, and /htmlstudio static files..."
+echo "[5/8] Deploying /vidix-emulator, /localshare, /textshare, /htmlstudio, /chess, and /login static files..."
 sudo mkdir -p /var/www/html/vidix-emulator
 sudo rm -rf /var/www/html/vidix-emulator/*
 sudo cp -r "$SCRIPT_DIR/dist/"* /var/www/html/vidix-emulator/
@@ -109,6 +109,11 @@ sudo cp "$SCRIPT_DIR"/htmlstudio/{index.html,style.css,app.js} /var/www/html/htm
 # for the puzzles itself, so nothing has to run for it.
 sudo mkdir -p /var/www/html/chess
 sudo cp "$SCRIPT_DIR"/chess/{index.html,style.css,app.js,chess-rules.js,lichess.js,themes.js} /var/www/html/chess/
+
+# Deploy the sign-in page. It is a static page, and there is no account
+# service behind it, so nothing has to run for it either.
+sudo mkdir -p /var/www/html/login
+sudo cp "$SCRIPT_DIR"/login/{index.html,style.css,app.js} /var/www/html/login/
 
 # Publish the sitemap and robots.txt at the site root so every search engine
 # can find the pages, and publish the IndexNow key file that proves ownership.

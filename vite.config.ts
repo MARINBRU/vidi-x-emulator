@@ -30,6 +30,12 @@ export default defineConfig({
             res.end();
             return;
           }
+          if (requestUrl.pathname === '/login') {
+            res.statusCode = 301;
+            res.setHeader('Location', '/login/' + requestUrl.search);
+            res.end();
+            return;
+          }
           const files: Record<string, [string, string]> = {
             '/localshare': ['localshare/index.html', 'text/html; charset=utf-8'],
             '/localshare/': ['localshare/index.html', 'text/html; charset=utf-8'],
@@ -49,6 +55,10 @@ export default defineConfig({
             '/chess/chess-rules.js': ['chess/chess-rules.js', 'application/javascript; charset=utf-8'],
             '/chess/lichess.js': ['chess/lichess.js', 'application/javascript; charset=utf-8'],
             '/chess/themes.js': ['chess/themes.js', 'application/javascript; charset=utf-8'],
+            '/login/': ['login/index.html', 'text/html; charset=utf-8'],
+            '/login/index.html': ['login/index.html', 'text/html; charset=utf-8'],
+            '/login/style.css': ['login/style.css', 'text/css; charset=utf-8'],
+            '/login/app.js': ['login/app.js', 'application/javascript; charset=utf-8'],
           };
           const file = files[requestUrl.pathname];
           if (file) {
