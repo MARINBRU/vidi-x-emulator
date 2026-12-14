@@ -46,6 +46,7 @@
       gap: 12px;
     }
     .title {
+      view-transition-name: tool-localshare;
       font-size: 15px;
       font-weight: 600;
       color: #f4f4f5;
@@ -248,6 +249,39 @@
       color: #d4d4d8;
       cursor: pointer;
     }
+
+/* The change to the next page.
+   The home page is a dial, and the name that is chosen on it grows into
+   the heading of the page it opens. Browsers that do not know the view
+   transitions get the arrival on its own instead. */
+@view-transition { navigation: auto; }
+
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-old(root) {
+    animation: 240ms cubic-bezier(0.4, 0, 0.2, 1) both page-away;
+  }
+  ::view-transition-new(root) {
+    animation: 460ms 80ms cubic-bezier(0.2, 0.8, 0.2, 1) both page-in;
+  }
+  ::view-transition-group(*) {
+    animation-duration: 520ms;
+    animation-timing-function: cubic-bezier(0.2, 0.85, 0.2, 1);
+  }
+}
+
+@keyframes page-away {
+  to { opacity: 0; transform: scale(0.985); }
+}
+
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(14px); }
+}
+
+@supports not (view-transition-name: none) {
+  @media (prefers-reduced-motion: no-preference) {
+    body { animation: 460ms cubic-bezier(0.2, 0.8, 0.2, 1) both page-in; }
+  }
+}
   </style>
 </head>
 <body>

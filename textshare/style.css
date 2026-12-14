@@ -37,7 +37,7 @@ header {
   gap: 8px;
 }
 h1, h2, h3, p { margin: 0; }
-h1 { font-size: 17px; letter-spacing: .2px; }
+h1 { font-size: 17px; letter-spacing: .2px; view-transition-name: tool-textshare; }
 h2 { font-size: 15px; }
 nav a { color: var(--muted); padding: 5px 8px; text-decoration: none; }
 nav a:hover { color: var(--accent); }
@@ -263,4 +263,37 @@ button.ghost:hover:not(:disabled) { color: var(--text); background: var(--panel-
   header { padding: 12px; }
   main { padding: 12px; }
   .panel { padding: 12px; }
+}
+
+/* The change to the next page.
+   The home page is a dial, and the name that is chosen on it grows into
+   the heading of the page it opens. Browsers that do not know the view
+   transitions get the arrival on its own instead. */
+@view-transition { navigation: auto; }
+
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-old(root) {
+    animation: 240ms cubic-bezier(0.4, 0, 0.2, 1) both page-away;
+  }
+  ::view-transition-new(root) {
+    animation: 460ms 80ms cubic-bezier(0.2, 0.8, 0.2, 1) both page-in;
+  }
+  ::view-transition-group(*) {
+    animation-duration: 520ms;
+    animation-timing-function: cubic-bezier(0.2, 0.85, 0.2, 1);
+  }
+}
+
+@keyframes page-away {
+  to { opacity: 0; transform: scale(0.985); }
+}
+
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(14px); }
+}
+
+@supports not (view-transition-name: none) {
+  @media (prefers-reduced-motion: no-preference) {
+    body { animation: 460ms cubic-bezier(0.2, 0.8, 0.2, 1) both page-in; }
+  }
 }

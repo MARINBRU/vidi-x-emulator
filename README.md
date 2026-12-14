@@ -230,7 +230,11 @@ Bing Webmaster Tools is where the site itself has to be added by hand, because t
 
 The site runs on a plain Linux server: nginx serves the files, a small Node service handles the WebSocket relay for the sharing pages, and a Cloudflare Tunnel puts it on the internet without opening a port. `setup.sh` prepares all of that.
 
-The page at the site root is `site/home.html`. It is a menu: the name of the site and the four tools, with nothing else on it, so that nothing has to be read before the page can be used. `scripts/__tests__/homepage.test.mjs` holds it to that.
+The page at the site root is `site/home.html`. It is a menu: the name of the site and the five tools, with nothing else on it, so that nothing has to be read before the page can be used. `scripts/__tests__/homepage.test.mjs` holds it to that.
+
+The menu is a dial. The five tools are engraved around it, the name of the site sits on the brass cap in the middle, and a small lamp above the dial breathes. Putting the pointer on a name turns the dial until that name is under the lamp, and the lettering turns back with it, so that no letter ever stands on its side. The dial is drawn with CSS alone — the page has no script and no stylesheet from outside, so it stands on its own. On a narrow screen it becomes a column of plates.
+
+The change from the dial to the page that is opened is a movement and not a cut. The name that was chosen grows into the heading of the page it opens, and the rest of the dial fades away. It is the view transitions of the browser that do it, and every page of the site asks for them, so the change works in both directions. A browser that does not know them gets the same arrival on its own, and a visitor who asked for less movement gets none of it.
 
 It runs on a Raspberry Pi as well as on an x86 server. The Pi needs Raspberry Pi OS 64-bit, and the same script does the work:
 

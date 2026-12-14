@@ -9,20 +9,28 @@
   <link rel="canonical" href="https://marinbrusic.from.hr/" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="marinbrusic.from.hr — Projects" />
-  <meta property="og:description" content="A VIDI X ESP32 emulator, LAN sharing tools for files and text, and a live HTML editor." />
+  <meta property="og:description" content="A VIDI X ESP32 emulator, LAN file and text sharing tools, a live HTML editor, and chess puzzles." />
   <meta property="og:url" content="https://marinbrusic.from.hr/" />
   <meta property="og:site_name" content="marinbrusic.from.hr" />
   <meta name="twitter:card" content="summary" />
-  <meta name="theme-color" content="#0f0f11" />
+  <meta name="theme-color" content="#0d0c0a" />
   <style>
+    /* The home page is a dial. The five tools are engraved around it, and
+       the dial turns to bring the one under the pointer to the top. The
+       site name sits in the middle of it, on the brass cap.
+
+       The page carries its own styles and nothing else: it is the front
+       door of the site, and it has to stand on its own. */
+
     :root {
-      --bg: #0f0f11;
-      --card: #17171a;
-      --card-top: #1c1c20;
-      --line: #26262b;
-      --line-hi: #3f3f46;
-      --text: #f4f4f5;
-      --accent: #22d3ee;
+      --ink: #0d0c0a;
+      --ink-2: #16130e;
+      --brass: #b08d4f;
+      --brass-line: rgba(176, 141, 79, 0.24);
+      --cream: #f0e5d1;
+      --cream-dim: #9a8e79;
+      --amber: #f2a33c;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
     }
 
     * { box-sizing: border-box; }
@@ -33,97 +41,296 @@
       margin: 0;
       min-height: 100vh;
       min-height: 100dvh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 48px 20px;
-      background:
-        radial-gradient(1100px 520px at 50% -12%, rgba(34, 211, 238, 0.09), transparent 62%),
-        var(--bg);
-      color: var(--text);
-      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
-        "Helvetica Neue", Arial, sans-serif;
+      display: grid;
+      place-items: center;
+      padding: 28px 20px;
+      color: var(--cream);
+      font-family: var(--mono);
+      background-color: var(--ink);
+      background-image:
+        repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.022) 0 1px, transparent 1px 34px),
+        repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.022) 0 1px, transparent 1px 34px),
+        radial-gradient(120% 90% at 50% -10%, #1c1811 0%, #0f0d0a 52%, #080706 100%);
       -webkit-font-smoothing: antialiased;
       -moz-osx-font-smoothing: grayscale;
     }
 
-    main {
-      width: 100%;
-      max-width: 880px;
+    /* The dial itself. The turn of it is one variable, and everything that
+       moves with it reads that variable. */
+    .dial {
+      position: relative;
+      width: min(86vw, 62vh, 560px);
+      aspect-ratio: 1;
+      container-type: size;
+      --ring: 90deg;
+      --r: 36cqw;
     }
 
-    h1 {
-      margin: 0 0 40px;
-      text-align: center;
-      font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
-        "Liberation Mono", monospace;
-      font-size: clamp(1.5rem, 6.5vw, 2.6rem);
+    /* The face of the dial: a dark plate with a rim of brass. */
+    .dial::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      border: 1px solid var(--brass-line);
+      background:
+        radial-gradient(circle at 50% 26%, rgba(232, 192, 122, 0.06), transparent 58%),
+        radial-gradient(circle at 50% 50%, #16130e 0%, #100e0a 64%, #0a0907 100%);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.05),
+        0 30px 90px -50px #000;
+    }
+
+    /* The marks of the scale. They turn with the dial, as they would on a
+       real one. */
+    .ticks {
+      position: absolute;
+      inset: 3%;
+      border-radius: 50%;
+      transform: rotate(var(--ring));
+      transition: transform 720ms cubic-bezier(0.22, 0.9, 0.24, 1.02);
+      background: repeating-conic-gradient(
+        from -0.7deg,
+        rgba(232, 192, 122, 0.45) 0deg 0.7deg,
+        transparent 0.7deg 4.5deg
+      );
+      -webkit-mask: radial-gradient(closest-side, transparent 79%, #000 80%);
+      mask: radial-gradient(closest-side, transparent 79%, #000 80%);
+    }
+
+    /* The ring of names. It turns, and every name turns back, so that the
+       lettering stays the right way up. */
+    .ring {
+      position: absolute;
+      inset: 0;
+      transform: rotate(var(--ring));
+      transition: transform 720ms cubic-bezier(0.22, 0.9, 0.24, 1.02);
+    }
+
+    .ring a {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform:
+        translate(-50%, -50%)
+        rotate(calc(var(--p) - 90deg))
+        translate(var(--r))
+        rotate(calc(-1 * (var(--ring) + var(--p) - 90deg)));
+      transition:
+        transform 720ms cubic-bezier(0.22, 0.9, 0.24, 1.02),
+        color 220ms ease,
+        text-shadow 220ms ease;
+      color: var(--cream-dim);
+      text-decoration: none;
+      font-size: clamp(9px, 2.4cqw, 15px);
+      letter-spacing: 0.07em;
+      white-space: nowrap;
+      text-shadow: 0 1px 0 rgba(0, 0, 0, 0.9);
+    }
+
+    .ring a:hover,
+    .ring a:focus-visible {
+      color: #fff;
+      text-shadow: 0 0 20px rgba(242, 163, 60, 0.55);
+    }
+
+    .ring a:focus-visible {
+      outline: 2px solid var(--amber);
+      outline-offset: 6px;
+      border-radius: 4px;
+    }
+
+    /* The cap in the middle, with the name of the site on it. */
+    .hub {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: 42%;
+      aspect-ratio: 1;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      background: radial-gradient(circle at 50% 26%, #241e14, #141109 70%);
+      border: 1px solid rgba(176, 141, 79, 0.36);
+      box-shadow:
+        0 0 0 9px rgba(10, 9, 8, 0.9),
+        0 26px 60px -30px #000,
+        inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    }
+
+    .hub h1 {
+      margin: 0;
+      max-width: 78%;
+      font-size: clamp(9px, 2.4cqw, 15px);
       font-weight: 600;
-      letter-spacing: -0.02em;
-      line-height: 1.15;
-      background: linear-gradient(180deg, #ffffff 25%, #b9b9c2 100%);
-      -webkit-background-clip: text;
-      background-clip: text;
-      color: transparent;
+      line-height: 1.3;
+      letter-spacing: 0.01em;
+      text-align: center;
+      color: var(--cream);
+      /* On a small dial the name breaks over two lines rather than
+         running out of the cap. */
+      white-space: normal;
       overflow-wrap: anywhere;
     }
 
-    nav {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-      gap: 14px;
+    /* The lamp above the dial. It breathes, the way a small one does. */
+    .pointer {
+      position: absolute;
+      left: 50%;
+      top: -1.5%;
+      transform: translateX(-50%);
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--amber);
+      box-shadow: 0 0 14px rgba(242, 163, 60, 0.85), 0 0 44px rgba(242, 163, 60, 0.35);
+      animation: breathe 3.4s ease-in-out infinite;
     }
 
-    nav a {
-      display: block;
-      padding: 22px 20px;
-      border: 1px solid var(--line);
-      border-radius: 14px;
-      background: linear-gradient(180deg, var(--card-top), var(--card));
-      color: var(--text);
-      text-decoration: none;
-      font-size: 0.95rem;
-      font-weight: 500;
-      letter-spacing: 0.01em;
-      transition: transform 0.18s ease, border-color 0.18s ease,
-        box-shadow 0.18s ease, background 0.18s ease;
+    @keyframes breathe {
+      0%, 100% { opacity: 0.55; }
+      50% { opacity: 1; }
     }
 
-    nav a:hover {
-      transform: translateY(-2px);
-      border-color: rgba(34, 211, 238, 0.45);
-      background: linear-gradient(180deg, #202027, #17171b);
-      box-shadow: 0 14px 32px -16px rgba(34, 211, 238, 0.45);
+    /* The dial turns to the name under the pointer. */
+    .dial:has(.ring a:nth-child(1):hover),
+    .dial:has(.ring a:nth-child(1):focus-visible) { --ring: 90deg; }
+    .dial:has(.ring a:nth-child(2):hover),
+    .dial:has(.ring a:nth-child(2):focus-visible) { --ring: 18deg; }
+    .dial:has(.ring a:nth-child(3):hover),
+    .dial:has(.ring a:nth-child(3):focus-visible) { --ring: -54deg; }
+    .dial:has(.ring a:nth-child(4):hover),
+    .dial:has(.ring a:nth-child(4):focus-visible) { --ring: -126deg; }
+    .dial:has(.ring a:nth-child(5):hover),
+    .dial:has(.ring a:nth-child(5):focus-visible) { --ring: -198deg; }
+
+    /* The name that is under the pointer is the one that is carried into
+       the page it opens. */
+    .ring a:nth-child(1):is(:hover, :focus-visible) { view-transition-name: tool-vidix-emulator; }
+    .ring a:nth-child(2):is(:hover, :focus-visible) { view-transition-name: tool-localshare; }
+    .ring a:nth-child(3):is(:hover, :focus-visible) { view-transition-name: tool-textshare; }
+    .ring a:nth-child(4):is(:hover, :focus-visible) { view-transition-name: tool-htmlstudio; }
+    .ring a:nth-child(5):is(:hover, :focus-visible) { view-transition-name: tool-chess; }
+
+    /* The change to the next page. The name that was chosen grows into the
+       heading of the page it opens, and the rest of the dial fades away. */
+    @view-transition { navigation: auto; }
+
+    @media (prefers-reduced-motion: no-preference) {
+      ::view-transition-old(root) {
+        animation: 240ms cubic-bezier(0.4, 0, 0.2, 1) both dial-away;
+      }
+      ::view-transition-new(root) {
+        animation: 460ms 80ms cubic-bezier(0.2, 0.8, 0.2, 1) both dial-in;
+      }
+      ::view-transition-group(*) {
+        animation-duration: 520ms;
+        animation-timing-function: cubic-bezier(0.2, 0.85, 0.2, 1);
+      }
     }
 
-    nav a:focus-visible {
-      outline: 2px solid var(--accent);
-      outline-offset: 3px;
-      border-color: var(--accent);
+    @keyframes dial-away {
+      to { opacity: 0; transform: scale(0.985); }
     }
 
-    @media (max-width: 480px) {
-      body { padding: 32px 16px; }
-      h1 { margin-bottom: 28px; }
-      nav a { padding: 18px 18px; }
+    @keyframes dial-in {
+      from { opacity: 0; transform: translateY(14px); }
+    }
+
+    /* A browser that does not know the view transitions gets the arrival
+       on its own. */
+    @supports not (view-transition-name: none) {
+      @media (prefers-reduced-motion: no-preference) {
+        body { animation: 460ms cubic-bezier(0.2, 0.8, 0.2, 1) both dial-in; }
+      }
+    }
+
+    /* On a narrow screen the dial becomes a column of plates. */
+    @media (max-width: 720px) {
+      body { padding: 22px 16px; place-items: start center; }
+
+      .dial {
+        width: min(100%, 460px);
+        aspect-ratio: auto;
+        container-type: inline-size;
+        --r: 0px;
+      }
+
+      .dial::before,
+      .ticks,
+      .pointer { display: none; }
+
+      .hub {
+        position: static;
+        transform: none;
+        width: auto;
+        aspect-ratio: auto;
+        border-radius: 14px;
+        padding: 20px 18px;
+        margin-bottom: 12px;
+        background: linear-gradient(180deg, #221d14, #14110b);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      }
+
+      .hub h1 { font-size: 15px; white-space: normal; }
+
+      .ring {
+        position: static;
+        transform: none;
+        display: grid;
+        gap: 10px;
+      }
+
+      .ring a {
+        position: static;
+        transform: none;
+        display: block;
+        padding: 15px 18px;
+        border: 1px solid var(--brass-line);
+        border-radius: 12px;
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.028), rgba(255, 255, 255, 0));
+        color: var(--cream);
+        font-size: 15px;
+        letter-spacing: 0.04em;
+        text-shadow: none;
+        transition: border-color 200ms ease, color 200ms ease, transform 200ms ease;
+      }
+
+      .ring a:hover,
+      .ring a:focus-visible {
+        border-color: var(--amber);
+        color: #fff;
+        text-shadow: none;
+      }
+
+      .ring a:focus-visible { outline-offset: 3px; }
     }
 
     @media (prefers-reduced-motion: reduce) {
-      nav a { transition: none; }
-      nav a:hover { transform: none; }
+      .pointer { animation: none; }
+      .ring,
+      .ring a,
+      .ticks { transition: none; }
     }
   </style>
 </head>
 <body>
-  <main>
-    <h1>marinbrusic.from.hr</h1>
-    <nav>
-      <a href="/vidix-emulator/">VIDI X Emulator</a>
-      <a href="/localshare/">LocalShare</a>
-      <a href="/textshare/">TextShare</a>
-      <a href="/htmlstudio/">HTML Studio</a>
-      <a href="/chess/">Chess</a>
+  <main class="dial">
+    <div class="hub">
+      <h1>marinbrusic.from.hr</h1>
+    </div>
+
+    <nav class="ring" aria-label="The tools of the site">
+      <a href="/vidix-emulator/" style="--p: 0deg">VIDI X Emulator</a>
+      <a href="/localshare/" style="--p: 72deg">LocalShare</a>
+      <a href="/textshare/" style="--p: 144deg">TextShare</a>
+      <a href="/htmlstudio/" style="--p: 216deg">HTML Studio</a>
+      <a href="/chess/" style="--p: 288deg">Chess</a>
     </nav>
+
+    <div class="ticks" aria-hidden="true"></div>
+    <div class="pointer" aria-hidden="true"></div>
   </main>
 </body>
 </html>
