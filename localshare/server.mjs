@@ -18,6 +18,24 @@ const MAX_PAYLOAD_BYTES = 256 * 1024; // 256 KB max per signaling/chunk frame
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
 /**
+ * A device is one browser, and it keeps the same identity for as long as
+ * it stays the same browser. Every page of the site sends the identity it
+ * has when it opens the connection, so a device that opens a second page,
+ * or that comes back before the old socket is closed, is still one device
+ * and is shown once and not twice.
+ */
+const DEVICE_ID_PATTERN = /^[A-Za-z0-9_-]{6,64}$/;
+
+function readDeviceId(url) {
+  const given = url.searchParams.get('device');
+  if (typeof given === 'string' && DEVICE_ID_PATTERN.test(given)) {
+    return given;
+  }
+  // A page that does not say who it is gets an identity of its own for now.
+  return 'dev-' + crypto.randomBytes(5).toString('hex');
+}
+
+/**
  * Determine the caller's network room from Cloudflare / Nginx headers.
  * Devices behind the same home/office router share the same public IP.
  */
@@ -90,27 +108,49 @@ function encodeWsPongFrame(payload = Buffer.alloc(0)) {
   return Buffer.concat([header, payload.subarray(0, len)]);
 }
 
-// Active rooms: Map<roomKey, Map<peerId, PeerClient>>
+/**
+ * Active rooms: Map<roomKey, Map<deviceId, DeviceEntry>>
+ *
+ * A device entry holds every connection that device has in the room. A
+ * device that opens a second page, or that comes back before the old
+ * socket is closed, therefore stays one device and is shown once.
+ */
 const rooms = new Map();
 
+function roomDeviceList(roomKey) {
+  const room = rooms.get(roomKey);
+  if (!room) return [];
+  return Array.from(room.values()).map((device) => ({
+    id: device.id,
+    name: device.name,
+    deviceType: device.deviceType,
+    joinedAt: device.joinedAt,
+  }));
+}
+
+/**
+ * Tells every device in the room how the room looks now. A device that
+ * joins, leaves or changes its name makes the room look different, and
+ * every device that is already there is told about it, so that the list
+ * of devices is never old.
+ */
 function broadcastRoomPeers(roomKey) {
   const room = rooms.get(roomKey);
   if (!room) return;
-  const peerList = Array.from(room.values()).map((c) => ({
-    id: c.id,
-    name: c.name,
-    deviceType: c.deviceType,
-    joinedAt: c.joinedAt,
-  }));
+  const devices = roomDeviceList(roomKey);
+  const roomId = roomKey.replace(/^(lan|room):/, '').toUpperCase();
+  const roomMode = roomKey.startsWith('room:') ? 'custom' : 'lan';
 
-  for (const client of room.values()) {
-    sendJson(client.socket, {
-      type: 'peers',
-      roomId: roomKey.replace(/^(lan|room):/, '').toUpperCase(),
-      roomMode: roomKey.startsWith('room:') ? 'custom' : 'lan',
-      selfId: client.id,
-      peers: peerList.filter((p) => p.id !== client.id),
-    });
+  for (const device of room.values()) {
+    for (const client of device.clients.values()) {
+      sendJson(client.socket, {
+        type: 'peers',
+        roomId,
+        roomMode,
+        selfId: client.deviceId,
+        peers: devices.filter((peer) => peer.id !== client.deviceId),
+      });
+    }
   }
 }
 
@@ -123,15 +163,76 @@ function sendJson(socket, obj) {
   }
 }
 
-function removeClient(client) {
-  const room = rooms.get(client.roomKey);
+function removeClientFromRoom(client, roomKey) {
+  const room = rooms.get(roomKey);
   if (!room) return;
-  room.delete(client.id);
-  if (room.size === 0) {
-    rooms.delete(client.roomKey);
-  } else {
-    broadcastRoomPeers(client.roomKey);
+  const device = room.get(client.deviceId);
+  if (!device) return;
+  device.clients.delete(client.id);
+  if (device.clients.size === 0) {
+    room.delete(client.deviceId);
+  } else if (device.activeId === client.id) {
+    // Another page of the same device takes over the answering.
+    const rest = Array.from(device.clients.values());
+    device.activeId = rest[rest.length - 1].id;
   }
+  if (room.size === 0) rooms.delete(roomKey);
+}
+
+/**
+ * Puts a connection into a room, and tells the room that it is there.
+ */
+function joinRoom(client, nextRoomKey) {
+  const previousRoomKey = client.roomKey;
+  if (previousRoomKey) removeClientFromRoom(client, previousRoomKey);
+  client.roomKey = nextRoomKey;
+
+  let room = rooms.get(nextRoomKey);
+  if (!room) {
+    room = new Map();
+    rooms.set(nextRoomKey, room);
+  }
+  let device = room.get(client.deviceId);
+  if (!device) {
+    device = {
+      id: client.deviceId,
+      name: client.name,
+      deviceType: client.deviceType,
+      joinedAt: Date.now(),
+      clients: new Map(),
+      activeId: client.id,
+    };
+    room.set(client.deviceId, device);
+  }
+  device.clients.set(client.id, client);
+  // The page that came last is the one that answers for the device.
+  device.activeId = client.id;
+  // The room it left is told that it is one device less, and the room it
+  // joined is told that it is one device more.
+  if (previousRoomKey) broadcastRoomPeers(previousRoomKey);
+  broadcastRoomPeers(nextRoomKey);
+}
+
+function removeClient(client) {
+  if (client.removed) return;
+  client.removed = true;
+  const roomKey = client.roomKey;
+  if (!roomKey) return;
+  removeClientFromRoom(client, roomKey);
+  broadcastRoomPeers(roomKey);
+}
+
+/**
+ * The connection that answers for a device. A device with two pages open
+ * is one device, and the page that came last is the one that answers.
+ */
+function activeClientFor(room, deviceId) {
+  const device = room.get(deviceId);
+  if (!device) return null;
+  const active = device.clients.get(device.activeId);
+  if (active) return active;
+  const rest = Array.from(device.clients.values());
+  return rest.length ? rest[rest.length - 1] : null;
 }
 
 export function attachLocalShareWebSocket(server) {
@@ -170,35 +271,22 @@ export function attachLocalShareWebSocket(server) {
 
     const netIp = getClientNetworkIp(req);
     const initialRoom = url.searchParams.get('room') || '';
-    const peerId = 'dev-' + crypto.randomBytes(5).toString('hex');
+    const deviceId = readDeviceId(url);
     const defaultNum = Math.floor(100 + Math.random() * 900);
 
     const client = {
-      id: peerId,
+      id: 'conn-' + crypto.randomBytes(5).toString('hex'),
+      deviceId,
       name: `Device #${defaultNum}`,
       deviceType: 'Desktop',
       netIp,
-      roomKey: hashNetworkRoom(netIp, initialRoom),
+      roomKey: null,
       joinedAt: Date.now(),
+      removed: false,
       socket,
     };
 
-    const joinRoom = (nextRoomKey) => {
-      if (rooms.has(client.roomKey)) {
-        const prev = rooms.get(client.roomKey);
-        prev.delete(client.id);
-        if (prev.size === 0) rooms.delete(client.roomKey);
-        else broadcastRoomPeers(client.roomKey);
-      }
-      client.roomKey = nextRoomKey;
-      if (!rooms.has(nextRoomKey)) {
-        rooms.set(nextRoomKey, new Map());
-      }
-      rooms.get(nextRoomKey).set(client.id, client);
-      broadcastRoomPeers(nextRoomKey);
-    };
-
-    joinRoom(client.roomKey);
+    joinRoom(client, hashNetworkRoom(netIp, initialRoom));
 
     let buffer = Buffer.alloc(0);
     let fragmentedText = null;
@@ -273,7 +361,7 @@ export function attachLocalShareWebSocket(server) {
             return;
           }
           if (isFinal) {
-            handleClientMessage(client, payload.toString('utf8'), joinRoom);
+            handleClientMessage(client, payload.toString('utf8'));
           } else {
             fragmentedText = [payload];
             fragmentedTextBytes = payload.length;
@@ -293,7 +381,7 @@ export function attachLocalShareWebSocket(server) {
             const text = Buffer.concat(fragmentedText, fragmentedTextBytes).toString('utf8');
             fragmentedText = null;
             fragmentedTextBytes = 0;
-            handleClientMessage(client, text, joinRoom);
+            handleClientMessage(client, text);
           }
         }
       }
@@ -306,7 +394,7 @@ export function attachLocalShareWebSocket(server) {
   });
 }
 
-function handleClientMessage(client, rawText, joinRoom) {
+function handleClientMessage(client, rawText) {
   let msg;
   try {
     msg = JSON.parse(rawText);
@@ -326,11 +414,18 @@ function handleClientMessage(client, rawText, joinRoom) {
       if (typeof msg.room === 'string') {
         const nextKey = hashNetworkRoom(client.netIp, msg.room);
         if (nextKey !== client.roomKey) {
-          joinRoom(nextKey);
-          return;
+          joinRoom(client, nextKey);
         }
       }
-      broadcastRoomPeers(client.roomKey);
+      // The device now has the name it will be shown under, and every
+      // device that is already in the room is told about it.
+      const room = rooms.get(client.roomKey);
+      const device = room && room.get(client.deviceId);
+      if (device) {
+        device.name = client.name;
+        device.deviceType = client.deviceType;
+        broadcastRoomPeers(client.roomKey);
+      }
       break;
     }
 
@@ -347,19 +442,22 @@ function handleClientMessage(client, rawText, joinRoom) {
       const targetId = msg.targetId;
       const outPayload = {
         ...msg,
-        fromId: client.id,
+        fromId: client.deviceId,
         fromName: client.name,
         fromDeviceType: client.deviceType,
       };
 
       if (targetId === '*' || targetId === 'ALL') {
-        for (const peer of room.values()) {
-          if (peer.id !== client.id) {
-            sendJson(peer.socket, outPayload);
+        // Every device in the room, and never the device that sends.
+        for (const device of room.values()) {
+          for (const peer of device.clients.values()) {
+            if (peer.deviceId !== client.deviceId) {
+              sendJson(peer.socket, outPayload);
+            }
           }
         }
       } else if (typeof targetId === 'string') {
-        const peer = room.get(targetId);
+        const peer = activeClientFor(room, targetId);
         if (peer) {
           sendJson(peer.socket, outPayload);
         }

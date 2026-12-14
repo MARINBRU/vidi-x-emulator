@@ -134,6 +134,8 @@ A large paste (a block of code, for example) is detected automatically and becom
 
 Devices normally discover each other when they have the same public IP address. If they do not appear, enter the same optional room code on both devices (also supported by LocalShare). Room codes are not passwords, so share only with trusted devices. TextShare relays content through the server in memory without writing it to disk; its history is held in the browser tab until cleared, refreshed, or closed.
 
+A device is one computer, and it says so when it opens its connection: the name of the browser is kept in the browser and given to the room, so a computer that opens a second page of the site, or that comes back before its old connection is closed, is still one device and is shown once and not twice. The name of a device does not change when it comes back, so a tab that was open keeps its place. Whenever a device joins the room, leaves it, changes its name or moves to another room, every device that is already there is told, and the list of devices is never old. When a device has more than one page open, the page that came last is the one that answers, so a file is never delivered twice.
+
 ## HTML Studio
 
 `/htmlstudio/` is a live HTML editor. The code sits on the left and the rendered page updates on the right while you type. It has several tabs, so a few pages can be open at once, and every tab is saved automatically in the browser, so a refresh or a restart keeps the work.
