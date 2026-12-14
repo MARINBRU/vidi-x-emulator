@@ -140,6 +140,9 @@ cp "$SCRIPT_DIR"/htmlstudio/{index.html,style.css,app.js} "$WEB_ROOT/htmlstudio/
 mkdir -p "$WEB_ROOT/chess"
 cp "$SCRIPT_DIR"/chess/{index.html,style.css,app.js,chess-rules.js,lichess.js,themes.js} "$WEB_ROOT/chess/"
 
+mkdir -p "$WEB_ROOT/login"
+cp "$SCRIPT_DIR"/login/{index.html,style.css,app.js} "$WEB_ROOT/login/"
+
 cp "$SCRIPT_DIR/site/home.html" "$WEB_ROOT/index.html"
 cp "$SCRIPT_DIR/dist-seo/sitemap.xml" "$WEB_ROOT/sitemap.xml"
 cp "$SCRIPT_DIR/dist-seo/robots.txt" "$WEB_ROOT/robots.txt"

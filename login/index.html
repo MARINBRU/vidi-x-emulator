@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sign in — marinbrusic.from.hr</title>
+  <meta name="description" content="The sign-in page of the site. There is no account service yet, so the page keeps the name of the account in the browser and nothing else." />
+  <meta name="robots" content="noindex, follow" />
+  <meta name="theme-color" content="#17130f" />
+  <link rel="stylesheet" href="./style.css" />
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="header-title">
+      <h1>Sign in</h1>
+      <span id="accountState" class="account-state" role="status">No account</span>
+    </div>
+    <nav aria-label="Other pages">
+      <a href="/">Home</a>
+      <a href="/localshare/">LocalShare</a>
+      <a href="/textshare/">TextShare</a>
+      <a href="/htmlstudio/">HTML Studio</a>
+      <a href="/vidix-emulator/">VIDI X Emulator</a>
+    </nav>
+  </header>
+
+  <main class="login-layout">
+    <section class="panel" aria-labelledby="signin-heading">
+      <div class="section-heading">
+        <h2 id="signin-heading">Your account</h2>
+      </div>
+
+      <form id="signinForm" class="settings" method="post" autocomplete="on">
+        <div class="field">
+          <label for="account">Account</label>
+          <input id="account" name="account" type="text" autocomplete="username"
+            autocapitalize="none" spellcheck="false" maxlength="60" />
+        </div>
+
+        <div class="field">
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password" autocomplete="current-password"
+            maxlength="120" />
+        </div>
+
+        <div class="field-row">
+          <button class="primary" type="submit">Sign in</button>
+          <button id="forget" class="ghost" type="button" hidden>Forget the account</button>
+        </div>
+      </form>
+
+      <p id="notice" class="notice" role="status" aria-live="polite"></p>
+
+      <noscript>
+        <p class="hint">The page needs JavaScript to keep the name of the account. Without it
+          the form cannot do anything.</p>
+      </noscript>
+    </section>
+
+    <section class="panel notes" aria-labelledby="notes-heading">
+      <div class="section-heading">
+        <h2 id="notes-heading">What this page is</h2>
+      </div>
+
+      <p>The site has no accounts yet. This page is here so that the accounts have a place to
+        live, and so that the way of signing in is settled before there is anything to sign in
+        to. Nothing on the site asks for an account for now, and every page works the same with
+        or without it.</p>
+
+      <p>There is no account service behind the page, so an account cannot be checked. The page
+        says so instead of pretending otherwise: it remembers the name of the account in this
+        browser, and it tells you that nothing was checked.</p>
+
+      <p class="hint">The password is never kept, and it is never sent anywhere. Only the name
+        of the account stays in the browser, on this device, until you forget it.</p>
+    </section>
+  </main>
+</body>
+</html>

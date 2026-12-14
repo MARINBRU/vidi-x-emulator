@@ -1,0 +1,104 @@
+/* The sign-in page. It looks like TextShare: warm paper and ink, the same
+   colours, the same quiet panels, and nothing that shouts. */
+
+* { box-sizing: border-box; }
+:root {
+  --bg: #17130f;
+  --panel: #201a14;
+  --panel-2: #272019;
+  --sunken: #130f0b;
+  --line: #3b3026;
+  --line-soft: #2e261e;
+  --text: #f2e7d6;
+  --muted: #b4a289;
+  --accent: #e3a44a;
+  --accent-ink: #251a09;
+  --danger: #e08a72;
+  --radius: 10px;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.header-title, nav, .field-row, .section-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+h1, h2, p { margin: 0; }
+h1 { font-size: 17px; letter-spacing: .2px; }
+h2 { font-size: 15px; }
+nav a { color: var(--muted); padding: 5px 8px; text-decoration: none; }
+nav a:hover { color: var(--accent); }
+.account-state { color: var(--muted); font-size: 12px; }
+.account-state.known { color: var(--accent); }
+
+main { max-width: 860px; margin: 0 auto; padding: 18px; }
+.login-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.panel {
+  padding: 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  min-width: 0;
+}
+.section-heading { justify-content: space-between; margin-bottom: 10px; }
+.settings, .field { display: grid; gap: 5px; }
+.field + .field { margin-top: 10px; }
+.field-row { align-items: stretch; margin-top: 12px; }
+label { font-size: 13px; font-weight: 600; }
+input, button { font: inherit; }
+input[type="text"], input[type="password"] {
+  width: 100%;
+  color: var(--text);
+  background: var(--sunken);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 7px 9px;
+}
+button {
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 7px 11px;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { background: #332a20; border-color: #4a3d2f; }
+button.primary { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); font-weight: 600; }
+button.primary:hover:not(:disabled) { background: #f0b45c; }
+button.ghost { background: transparent; border-color: transparent; color: var(--muted); padding: 4px 6px; }
+button.ghost:hover:not(:disabled) { color: var(--text); background: var(--panel-2); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hint { color: var(--muted); font-size: 12px; margin-top: 10px; }
+.notes p + p { margin-top: 10px; }
+.notes .hint { color: var(--muted); font-size: 12px; }
+.notice { min-height: 1.5em; margin-top: 12px; font-size: 13px; color: var(--muted); }
+.notice:empty { display: none; }
+.notice.good { color: var(--accent); }
+.notice.bad { color: var(--danger); }
+
+@media (max-width: 720px) {
+  .login-layout { grid-template-columns: minmax(0, 1fr); }
+  header { padding: 12px; }
+  main { padding: 12px; }
+  .panel { padding: 12px; }
+}

@@ -98,6 +98,11 @@ as_root cp "$REPO_DIR"/htmlstudio/{index.html,style.css,app.js} "$WEB_ROOT/htmls
 as_root mkdir -p "$WEB_ROOT/chess"
 as_root cp "$REPO_DIR"/chess/{index.html,style.css,app.js,chess-rules.js,lichess.js,themes.js} "$WEB_ROOT/chess/"
 
+# The sign-in page is a static page as well. There is no account service
+# behind it, so there is nothing to start or to wait for.
+as_root mkdir -p "$WEB_ROOT/login"
+as_root cp "$REPO_DIR"/login/{index.html,style.css,app.js} "$WEB_ROOT/login/"
+
 as_root cp "$REPO_DIR/site/home.html" "$WEB_ROOT/index.html"
 as_root cp "$REPO_DIR/dist-seo/sitemap.xml" "$WEB_ROOT/sitemap.xml"
 as_root cp "$REPO_DIR/dist-seo/robots.txt" "$WEB_ROOT/robots.txt"

@@ -176,6 +176,16 @@ https://tablebase.lichess.org/standard
 
 To see what the browser asks, open the developer tools of the browser, go to the network tab, and reload the page. The requests to `lichess.org` and to `tablebase.lichess.org` are the whole of it: there is nothing to `curl` on the machine that serves the page, and no service to look at.
 
+## Sign in
+
+`/login/` is the sign-in page of the site. It asks for an account and a password, and it looks like the rest of the site: warm paper and ink, the same colours and the same panels as TextShare, and nothing on it that shouts.
+
+There is no account service behind the page yet, so an account cannot be checked. The page says that plainly instead of pretending otherwise. It keeps the name of the account in the browser of the visitor, it never keeps the password, and it says that nothing was checked. The page is there so that the accounts have a place to live, and so that the way of signing in is settled before there is something to sign in to. Nothing on the site asks for an account for now, and every page works the same with or without it.
+
+The page is static like the others, so it is published with the rest of the site and nothing has to run for it: no service, no port, no route that passes a request on. It is not in the sitemap, and it tells the search engines not to index it, because it is not a page of the site yet.
+
+When there is an account service, this is the place where its answer goes. The password is not kept in the browser now, and it is not sent anywhere, so that is where the change has to be made.
+
 ## Search engines
 
 The site is submitted to the search engines through two channels, and both are set up in the repository.
@@ -284,6 +294,7 @@ Everything it needs is an official Termux package, so nothing is compiled by han
 
 ```bash
 curl -s http://localhost:8080/ | head -5
+curl -s -o /dev/null -w 'login %{http_code}\n' http://localhost:8080/login/
 sv status vidix-nginx vidix-localshare vidix-cloudflared crond
 cat $PREFIX/var/log/sv/vidix-nginx/current
 crontab -l
