@@ -211,8 +211,10 @@ describe('the place of the chess page on the site', () => {
   });
 
   it('is a button on the home page', () => {
+    // The home page is a dial now, and the names on it carry what they
+    // need, so the button is looked for with the parts of it that matter.
     const home = read('site', 'home.html');
-    expect(home).toContain('<a href="/chess/">Chess</a>');
+    expect(home).toMatch(/<a href="\/chess\/"[^>]*>Chess<\/a>/);
   });
 });
 

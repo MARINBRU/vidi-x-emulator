@@ -123,7 +123,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         {/* Top Bar */}
         <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-zinc-800">
           <div>
-            <h1 className="text-lg font-semibold text-zinc-100">
+            <h1 className="view-transition-title text-lg font-semibold text-zinc-100">
               VIDI X Emulator
             </h1>
             <p className="text-xs text-zinc-400">
