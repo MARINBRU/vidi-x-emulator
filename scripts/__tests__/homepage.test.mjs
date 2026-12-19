@@ -109,15 +109,12 @@ describe('the homepage', () => {
     expect(html).not.toContain('https://cdn');
   });
 
-  it('carries one small script of its own, and the links do not need it', () => {
+  it('carries no script of its own, and the links do not need one', () => {
     const { doc } = home();
-    // The script moves the panels around. It is of the page and of nothing
-    // else, and the links are ordinary links, so the page is a menu even
-    // when it does not run.
-    const scripts = [...doc.querySelectorAll('script')];
-    expect(scripts).toHaveLength(1);
-    expect(scripts[0].getAttribute('src')).toBeNull();
-    for (const link of doc.querySelectorAll('.plates a')) {
+    // The page is a menu and nothing more. The links are ordinary links,
+    // so the page works even when no script runs at all.
+    expect(doc.querySelectorAll('script')).toHaveLength(0);
+    for (const link of doc.querySelectorAll('.tools a')) {
       expect(link.getAttribute('href')).toBeTruthy();
     }
   });

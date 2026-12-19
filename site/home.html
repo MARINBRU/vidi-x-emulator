@@ -13,423 +13,68 @@
   <meta property="og:url" content="https://marinbrusic.from.hr/" />
   <meta property="og:site_name" content="marinbrusic.from.hr" />
   <meta name="twitter:card" content="summary" />
-  <meta name="theme-color" content="#0d0c0a" />
-  <script>
-    // The change of the layout.
-    //
-    // A panel that is chosen grows over the whole screen, the other panels
-    // make way for it, and the browser goes to the page it opens when the
-    // screen is covered. The links are ordinary links, so the page is
-    // still a menu when this script does not run.
-    //
-    // The script is in the head, so that the text of the page is only what
-    // a visitor reads. It waits for the page before it looks for the
-    // panels, because a script of the head runs before the body of the
-    // page is there.
-    (function () {
-      function start() {
-        var panels = document.querySelectorAll('.plates a');
-        var wide = window.matchMedia('(min-width: 900px)');
-        var still = window.matchMedia('(prefers-reduced-motion: reduce)');
-
-        function openPanel(panel) {
-          // A panel that is already growing is left to finish growing.
-          if (panel.classList.contains('is-expanded')) return;
-          panel.classList.add('is-expanded');
-          document.body.classList.add('has-expanded-item');
-          // The panel has covered the screen. The page it opens takes over.
-          window.setTimeout(function () {
-            window.location.href = panel.href;
-          }, 620);
-        }
-
-        for (var index = 0; index < panels.length; index += 1) {
-          panels[index].addEventListener('click', function (event) {
-            // A link that is opened in another tab is left to the browser.
-            if (event.button !== 0 || event.metaKey || event.ctrlKey ||
-                event.shiftKey || event.altKey) {
-              return;
-            }
-            // On a narrow screen a plate is not a screen, and there is
-            // nothing to grow.
-            if (!wide.matches) return;
-            // A visitor who asked for less movement gets none of it, and
-            // the browser follows the link as it is.
-            if (still.matches) return;
-            event.preventDefault();
-            openPanel(this);
-          });
-        }
-      }
-
-      if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', start);
-      } else {
-        start();
-      }
-    })();
-  </script>
   <style>
-    /* The home page is the front door of the site: the name of the site and
-       the five tools, with nothing else on it, so that nothing has to be
+    /* The home page is the front door of the site: the name of the site
+       and the five tools, and nothing else, so that nothing has to be
        read before the page can be used.
 
-       On a narrow screen it is a column of plates. On a wide screen it is
-       a fullscreen layout: five panels that share the screen, and the one
-       that is chosen grows over all of them while the others make way for
-       it. That is the change of the layout, and the page it opens takes
-       over from there.
+       It is the same on every screen. A phone and a computer are given
+       the same page, because a page that is drawn differently from one
+       device to the next is a page that is broken on one of them.
 
-       The page carries its own styles and nothing else: it has to stand on
-       its own, whatever else is slow or missing. */
+       It is drawn in the colours of the browser itself, and in nothing
+       else: no colour of its own, no picture, no shadow and no movement.
+       The links are ordinary links, so the page is a menu even when
+       nothing runs.
 
-    :root {
-      --ink: #0d0c0a;
-      --brass: #b08d4f;
-      --brass-line: rgba(176, 141, 79, 0.24);
-      --cream: #f0e5d1;
-      --cream-dim: #9a8e79;
-      --amber: #f2a33c;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-      /* How long a panel takes to grow over the screen. */
-      --grow: 600ms;
-      --ease: cubic-bezier(0.4, 0, 0.2, 1);
-    }
-
-    * { box-sizing: border-box; }
-
-    html { -webkit-text-size-adjust: 100%; }
+       The page carries its own styles and nothing else: it has to stand
+       on its own, whatever else is slow or missing. */
 
     body {
+      box-sizing: border-box;
       margin: 0;
+      padding: 2rem 1.25rem;
       min-height: 100vh;
       min-height: 100dvh;
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 28px 20px;
-      color: var(--cream);
-      font-family: var(--mono);
-      background-color: var(--ink);
-      background-image:
-        repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.022) 0 1px, transparent 1px 34px),
-        repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.022) 0 1px, transparent 1px 34px),
-        radial-gradient(120% 90% at 50% -10%, #1c1811 0%, #0f0d0a 52%, #080706 100%);
-      -webkit-font-smoothing: antialiased;
-      -moz-osx-font-smoothing: grayscale;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      font-size: 1rem;
+      line-height: 1.6;
     }
 
-    /* The panel itself. On a narrow screen it is a column of plates. */
-    .panel {
-      width: min(100%, 460px);
+    main {
+      width: min(100%, 30rem);
     }
 
-    /* The name of the site, on its own cap. */
-    .cap {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 12px;
-      padding: 20px 18px;
-      margin-bottom: 12px;
-      border: 1px solid var(--brass-line);
-      border-radius: 14px;
-      background: linear-gradient(180deg, #221d14, #14110b);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-      text-align: center;
-    }
-
-    /* The lamp of the panel. It breathes, the way a small one does. */
-    .cap::before {
-      content: "";
-      flex: none;
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--amber);
-      box-shadow: 0 0 12px rgba(242, 163, 60, 0.75);
-      animation: breathe 3.4s ease-in-out infinite;
-    }
-
-    .cap h1 {
-      margin: 0;
-      font-size: 15px;
+    h1 {
+      margin: 0 0 1.5rem;
+      font-size: 1rem;
       font-weight: 600;
-      line-height: 1.3;
-      letter-spacing: 0.02em;
-      color: var(--cream);
     }
 
-    /* The five tools, one plate each. */
-    .plates {
-      display: grid;
-      gap: 10px;
+    .tools a {
+      display: block;
+      padding: 0.4rem 0;
+      color: inherit;
     }
 
-    .plates a {
-      position: relative;
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      padding: 15px 18px;
-      border: 1px solid var(--brass-line);
-      border-radius: 12px;
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.028), rgba(255, 255, 255, 0));
-      color: var(--cream);
-      font-size: 15px;
-      letter-spacing: 0.04em;
-      text-decoration: none;
-      overflow: hidden;
-      transition: border-color 200ms ease, color 200ms ease, background 200ms ease;
-    }
-
-    /* Every plate carries the colour of the page it opens, so that the
-       screen knows where it is going before it gets there. */
-    .plates a:nth-child(1) { --accent: #5b8dd6; }
-    .plates a:nth-child(2) { --accent: #34c76a; }
-    .plates a:nth-child(3) { --accent: #e3a44a; }
-    .plates a:nth-child(4) { --accent: #e08f3c; }
-    .plates a:nth-child(5) { --accent: #22d3ee; }
-
-    /* The colour of the plate, spread over it like a light behind
-       frosted glass. */
-    .plates a::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      z-index: 0;
-      background: radial-gradient(130% 130% at 50% 45%, var(--accent), transparent 70%);
-      opacity: 0.15;
-      pointer-events: none;
-      transition: opacity 320ms ease;
-    }
-
-    /* The name of the tool, over the light. */
-    .plates a .name {
-      position: relative;
-      z-index: 1;
-    }
-
-    /* A small lamp on every plate, dark until the plate is chosen. */
-    .plates a::before {
-      content: "";
-      flex: none;
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: rgba(176, 141, 79, 0.45);
-      transition: background 200ms ease, box-shadow 200ms ease;
-    }
-
-    .plates a:hover,
-    .plates a:focus-visible {
-      border-color: var(--amber);
-      color: #fff;
-      background: linear-gradient(180deg, rgba(242, 163, 60, 0.06), rgba(255, 255, 255, 0));
-    }
-
-    .plates a:hover::after,
-    .plates a:focus-visible::after {
-      opacity: 0.3;
-    }
-
-    .plates a:hover::before,
-    .plates a:focus-visible::before {
-      background: var(--amber);
-      box-shadow: 0 0 10px rgba(242, 163, 60, 0.8);
-    }
-
-    .plates a:focus-visible {
-      outline: 2px solid var(--amber);
-      outline-offset: 3px;
-    }
-
-    @keyframes breathe {
-      0%, 100% { opacity: 0.55; }
-      50% { opacity: 1; }
-    }
-
-    /* On a wide screen the layout takes over the whole screen, and a panel
-       that is chosen grows over all of them.
-
-       The panels share the screen the way the sections of the layout do:
-       one big one and four small ones. */
-    @media (min-width: 900px) {
-      body {
-        display: block;
-        padding: 0;
-        overflow: hidden;
-      }
-
-      .panel {
-        position: fixed;
-        inset: 0;
-        width: auto;
-      }
-
-      .cap {
-        position: fixed;
-        top: 20px;
-        left: 22px;
-        z-index: 50;
-        margin: 0;
-        padding: 9px 15px;
-        border-radius: 10px;
-        background: rgba(10, 9, 8, 0.72);
-      }
-
-      .cap h1 {
-        font-size: 13px;
-        letter-spacing: 0.08em;
-        color: var(--cream-dim);
-      }
-
-      .plates {
-        position: absolute;
-        inset: 0;
-        display: block;
-      }
-
-      .plates a {
-        position: absolute;
-        display: grid;
-        place-items: center;
-        padding: 0;
-        border: 0;
-        border-right: 1px solid var(--brass-line);
-        border-bottom: 1px solid var(--brass-line);
-        border-radius: 0;
-        font-size: clamp(18px, 2.1vw, 34px);
-        letter-spacing: 0.02em;
-        overflow: hidden;
-        will-change: transform, opacity;
-        transition:
-          top var(--grow) var(--ease),
-          left var(--grow) var(--ease),
-          width var(--grow) var(--ease),
-          height var(--grow) var(--ease),
-          transform var(--grow) var(--ease),
-          opacity var(--grow) var(--ease),
-          color 300ms ease,
-          border-color 300ms ease,
-          background 300ms ease;
-      }
-
-      /* The lamp sits in the corner of a panel. */
-      .plates a::before {
-        position: absolute;
-        left: 26px;
-        bottom: 24px;
-        z-index: 2;
-        width: 8px;
-        height: 8px;
-      }
-
-      /* One big panel and four small ones, sharing the screen. */
-      .plates a:nth-child(1) { top: 0; left: 0; width: 50%; height: 100%; background: linear-gradient(165deg, #191510, #0e0c09); }
-      .plates a:nth-child(2) { top: 0; left: 50%; width: 25%; height: 50%; background: linear-gradient(165deg, #15120d, #0c0b08); }
-      .plates a:nth-child(3) { top: 0; left: 75%; width: 25%; height: 50%; background: linear-gradient(165deg, #17140e, #0d0b09); }
-      .plates a:nth-child(4) { top: 50%; left: 50%; width: 25%; height: 50%; background: linear-gradient(165deg, #131109, #0b0a07); }
-      .plates a:nth-child(5) { top: 50%; left: 75%; width: 25%; height: 50%; background: linear-gradient(165deg, #1a1610, #0e0c09); }
-
-      .plates a:hover,
-      .plates a:focus-visible {
-        border-color: var(--brass-line);
-        color: #fff;
-        background: linear-gradient(165deg, #241e14, #100d09);
-      }
-
-      .plates a:hover::after,
-      .plates a:focus-visible::after {
-        opacity: 0.36;
-      }
-
-      /* The panel that is chosen grows over the whole screen, and it
-         carries its own colour over the whole screen with it. */
-      .plates a.is-expanded {
-        top: 0;
-        left: 0;
-        width: 100%;
-        height: 100%;
-        z-index: 100;
-        border-right: 0;
-        border-bottom: 0;
-        background: #0b0a08;
-      }
-
-      .plates a.is-expanded::after {
-        opacity: 0.42;
-      }
-
-      /* The others make way for it. */
-      body.has-expanded-item .plates a:not(.is-expanded) {
-        transform: scale3d(0.88, 0.88, 1);
-        opacity: 0.35;
-      }
-    }
-
-    /* On a narrow screen the plate that is chosen is carried into the page
-       it opens, so that it grows into the heading of that page. On a wide
-       screen the panel grows over the whole screen instead, and the page
-       it opens takes over from there. */
-    @media (max-width: 899px) {
-      .plates a:nth-child(1):is(:hover, :focus-visible) { view-transition-name: tool-vidix-emulator; }
-      .plates a:nth-child(2):is(:hover, :focus-visible) { view-transition-name: tool-localshare; }
-      .plates a:nth-child(3):is(:hover, :focus-visible) { view-transition-name: tool-textshare; }
-      .plates a:nth-child(4):is(:hover, :focus-visible) { view-transition-name: tool-htmlstudio; }
-      .plates a:nth-child(5):is(:hover, :focus-visible) { view-transition-name: tool-chess; }
-    }
-
-    /* The change to the next page. The name that is chosen grows into the
-       heading of the page it opens, and the rest of the panel fades away. */
-    @view-transition { navigation: auto; }
-
-    @media (prefers-reduced-motion: no-preference) {
-      ::view-transition-old(root) {
-        animation: 240ms cubic-bezier(0.4, 0, 0.2, 1) both panel-away;
-      }
-      ::view-transition-new(root) {
-        animation: 460ms 80ms cubic-bezier(0.2, 0.8, 0.2, 1) both panel-in;
-      }
-      ::view-transition-group(*) {
-        animation-duration: 520ms;
-        animation-timing-function: cubic-bezier(0.2, 0.85, 0.2, 1);
-      }
-    }
-
-    @keyframes panel-away {
-      to { opacity: 0; transform: scale(0.985); }
-    }
-
-    @keyframes panel-in {
-      from { opacity: 0; transform: translateY(14px); }
-    }
-
-    /* A browser that does not know the view transitions gets the arrival
-       on its own. */
-    @supports not (view-transition-name: none) {
-      @media (prefers-reduced-motion: no-preference) {
-        body { animation: 460ms cubic-bezier(0.2, 0.8, 0.2, 1) both panel-in; }
-      }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .cap::before { animation: none; }
+    .tools a:visited {
+      color: inherit;
     }
   </style>
 </head>
 <body>
-  <main class="panel">
-    <div class="cap">
-      <h1>marinbrusic.from.hr</h1>
-    </div>
+  <main>
+    <h1>marinbrusic.from.hr</h1>
 
-    <nav class="plates" aria-label="The tools of the site">
-      <a href="/vidix-emulator/"><span class="name">VIDI X Emulator</span></a>
-      <a href="/localshare/"><span class="name">LocalShare</span></a>
-      <a href="/textshare/"><span class="name">TextShare</span></a>
-      <a href="/htmlstudio/"><span class="name">HTML Studio</span></a>
-      <a href="/chess/"><span class="name">Chess</span></a>
+    <nav class="tools" aria-label="The tools of the site">
+      <a href="/vidix-emulator/">VIDI X Emulator</a>
+      <a href="/localshare/">LocalShare</a>
+      <a href="/textshare/">TextShare</a>
+      <a href="/htmlstudio/">HTML Studio</a>
+      <a href="/chess/">Chess</a>
     </nav>
   </main>
 </body>
