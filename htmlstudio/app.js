@@ -40,6 +40,10 @@
     refreshPreview: $('refreshPreview'),
     studio: $('studio'),
     splitter: $('splitter'),
+    suggestToggle: $('suggestToggle'),
+    suggestList: $('suggestList'),
+    editorPane: document.querySelector('.editor-pane'),
+    codeArea: document.querySelector('.code-area'),
   };
 
   function readCookies() {
@@ -290,6 +294,7 @@
     renderTabs();
     updateLineNumbers();
     updateStats();
+    hideSuggestions();
     schedulePreview();
   }
 
@@ -429,6 +434,40 @@
     const end = editor.selectionEnd;
     const value = editor.value;
 
+    // The list of suggestions speaks first: it takes the keys that move
+    // through it and the keys that take a word from it.
+    if (suggestOn && suggestions && ui.suggestList) {
+      const open = !ui.suggestList.hidden;
+      if ((event.ctrlKey || event.metaKey) && event.key === ' ') {
+        event.preventDefault();
+        if (open) hideSuggestions();
+        else refreshSuggestions();
+        return;
+      }
+      if (open) {
+        if (event.key === 'ArrowDown') {
+          event.preventDefault();
+          moveSuggestion(1);
+          return;
+        }
+        if (event.key === 'ArrowUp') {
+          event.preventDefault();
+          moveSuggestion(-1);
+          return;
+        }
+        if (event.key === 'Enter' || event.key === 'Tab') {
+          event.preventDefault();
+          acceptSuggestion();
+          return;
+        }
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          hideSuggestions();
+          return;
+        }
+      }
+    }
+
     if (event.key === 'Tab') {
       event.preventDefault();
       if (event.shiftKey) {
@@ -518,7 +557,9 @@
     }
   }
 
-  function onEditorInput() {
+  // The list of suggestions is left alone when the word was taken from it,
+  // because it is not the writing of a word that brought it back.
+  function onEditorInput(quiet) {
     const doc = activeDoc();
     if (!doc) return;
     doc.html = ui.codeEditor.value;
@@ -527,6 +568,188 @@
     updateStats();
     schedulePreview();
     scheduleSave();
+    if (!quiet) refreshSuggestions();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Suggestions
+  // ---------------------------------------------------------------------------
+  // A list of the words that may come next where the caret is: the tags of
+  // HTML, the attributes of the tag that is being written, the values of an
+  // attribute, the properties of CSS and the words of JavaScript. It is the
+  // list a script editor of a game engine offers while you type, and it is
+  // turned on and off with the checkbox in the toolbar.
+  //
+  // The choice is remembered, so that the list is there again on the next
+  // visit once it has been asked for.
+  const SUGGEST_COOKIE = 'htmleditor_suggest';
+  const SUGGEST_LIMIT = 20;
+  // The properties of the editor that the copy of its text has to match.
+  const MIRROR_PROPERTIES = [
+    'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontVariant', 'letterSpacing',
+    'lineHeight', 'textTransform', 'textIndent', 'wordSpacing', 'tabSize', 'boxSizing',
+    'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
+    'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth',
+  ];
+
+  const suggestions = window.HtmlStudioSuggestions || null;
+  let suggestOn = false;
+  let suggestItems = [];
+  let suggestIndex = 0;
+  let suggestContext = null;
+
+  function readSuggestFlag() {
+    return readCookies()[SUGGEST_COOKIE] === '1';
+  }
+
+  function hideSuggestions() {
+    suggestItems = [];
+    suggestContext = null;
+    suggestIndex = 0;
+    if (ui.suggestList) {
+      ui.suggestList.hidden = true;
+      ui.suggestList.replaceChildren();
+      ui.codeEditor.setAttribute('aria-expanded', 'false');
+    }
+  }
+
+  // Work out what is being written and list the words that may follow it.
+  function refreshSuggestions() {
+    if (!suggestOn || !suggestions || !ui.suggestList) {
+      hideSuggestions();
+      return;
+    }
+    const editor = ui.codeEditor;
+    const caret = editor.selectionStart;
+    // A word that is selected is a word that is being replaced, not written.
+    if (caret !== editor.selectionEnd) {
+      hideSuggestions();
+      return;
+    }
+    const context = suggestions.contextAt(editor.value, caret);
+    if (!context) {
+      hideSuggestions();
+      return;
+    }
+    const items = suggestions
+      .filter(suggestions.list(context, editor.value), context.prefix)
+      .slice(0, SUGGEST_LIMIT);
+    if (!items.length) {
+      hideSuggestions();
+      return;
+    }
+    suggestContext = context;
+    suggestItems = items;
+    suggestIndex = 0;
+    renderSuggestions();
+  }
+
+  function renderSuggestions() {
+    const prefix = (suggestContext && suggestContext.prefix) || '';
+    const fragment = document.createDocumentFragment();
+    suggestItems.forEach((item, index) => {
+      const row = document.createElement('li');
+      row.setAttribute('role', 'option');
+      row.setAttribute('aria-selected', String(index === suggestIndex));
+      row.dataset.value = item.value;
+      row.title = item.value;
+
+      // The part of the word that was written is shown in another colour.
+      const word = document.createElement('span');
+      word.className = 'word';
+      const at = prefix ? item.value.toLowerCase().indexOf(prefix.toLowerCase()) : -1;
+      if (at !== -1) {
+        word.append(document.createTextNode(item.value.slice(0, at)));
+        const mark = document.createElement('mark');
+        mark.textContent = item.value.slice(at, at + prefix.length);
+        word.append(mark, document.createTextNode(item.value.slice(at + prefix.length)));
+      } else {
+        word.textContent = item.value;
+      }
+      row.append(word);
+      if (item.hint) {
+        const hint = document.createElement('span');
+        hint.className = 'hint';
+        hint.textContent = item.hint;
+        row.append(hint);
+      }
+
+      // The editor keeps the focus, so that the word can still be written.
+      row.addEventListener('mousedown', (event) => event.preventDefault());
+      row.addEventListener('click', () => acceptSuggestion(index));
+      fragment.appendChild(row);
+    });
+    ui.suggestList.replaceChildren(fragment);
+    ui.suggestList.hidden = false;
+    ui.codeEditor.setAttribute('aria-expanded', 'true');
+    placeSuggestions();
+  }
+
+  // Put the list under the caret. The place of the caret is measured with a
+  // copy of the text of the editor, the way a copy of it is made to find out
+  // where a word stands on the screen.
+  function placeSuggestions() {
+    const editor = ui.codeEditor;
+    const pane = ui.editorPane;
+    const area = ui.codeArea;
+    if (!editor || !pane || !area) return;
+
+    const mirror = document.createElement('div');
+    const style = window.getComputedStyle(editor);
+    for (const property of MIRROR_PROPERTIES) mirror.style[property] = style[property];
+    mirror.style.position = 'absolute';
+    mirror.style.visibility = 'hidden';
+    mirror.style.pointerEvents = 'none';
+    mirror.style.whiteSpace = 'pre';
+    mirror.style.overflow = 'hidden';
+    mirror.style.width = Math.max(editor.clientWidth, 1) + 'px';
+    mirror.textContent = editor.value.slice(0, editor.selectionStart);
+    const mark = document.createElement('span');
+    mark.textContent = '\u200b';
+    mirror.appendChild(mark);
+    area.appendChild(mirror);
+
+    const paneRect = pane.getBoundingClientRect();
+    const editorRect = editor.getBoundingClientRect();
+    const line = parseFloat(style.lineHeight) || 18;
+    const left = editorRect.left - paneRect.left + mark.offsetLeft - editor.scrollLeft;
+    const top = editorRect.top - paneRect.top + mark.offsetTop - editor.scrollTop + line;
+    area.removeChild(mirror);
+
+    ui.suggestList.style.left = Math.max(left, 0) + 'px';
+    ui.suggestList.style.top = Math.max(top, 0) + 'px';
+
+    // The list goes above the caret when there is no room for it below.
+    const height = ui.suggestList.offsetHeight;
+    if (height && top + height > paneRect.height - 8) {
+      ui.suggestList.style.top = Math.max(top - line - height, 0) + 'px';
+    }
+  }
+
+  // Take the word that is chosen and put it in the place of the word that is
+  // being written.
+  function acceptSuggestion(index) {
+    const item = suggestItems[index === undefined ? suggestIndex : index];
+    const context = suggestContext;
+    if (!item || !context) {
+      hideSuggestions();
+      return;
+    }
+    const editor = ui.codeEditor;
+    editor.setRangeText(item.value, Math.max(context.prefixStart, 0), editor.selectionStart, 'end');
+    hideSuggestions();
+    onEditorInput(true);
+  }
+
+  function moveSuggestion(step) {
+    if (!suggestItems.length) return;
+    suggestIndex = (suggestIndex + step + suggestItems.length) % suggestItems.length;
+    const rows = ui.suggestList.querySelectorAll('li');
+    rows.forEach((row, index) => row.setAttribute('aria-selected', String(index === suggestIndex)));
+    const row = rows[suggestIndex];
+    try {
+      if (row && typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'nearest' });
+    } catch { /* The list may not be on the screen yet. */ }
   }
 
   // ---------------------------------------------------------------------------
@@ -595,10 +818,27 @@
     });
   }
   ui.docName.addEventListener('input', () => renameActiveDoc(ui.docName.value));
-  ui.codeEditor.addEventListener('input', onEditorInput);
+  ui.codeEditor.addEventListener('input', () => onEditorInput());
   ui.codeEditor.addEventListener('keydown', handleEditorKeydown);
-  ui.codeEditor.addEventListener('scroll', () => { ui.lineNumbers.scrollTop = ui.codeEditor.scrollTop; });
+  ui.codeEditor.addEventListener('blur', hideSuggestions);
+  ui.codeEditor.addEventListener('scroll', () => {
+    ui.lineNumbers.scrollTop = ui.codeEditor.scrollTop;
+    if (ui.suggestList && !ui.suggestList.hidden) placeSuggestions();
+  });
   ui.refreshPreview.addEventListener('click', updatePreview);
+
+  // The checkbox in the toolbar turns the suggestions on and off, and the
+  // choice is remembered for the next visit.
+  if (ui.suggestToggle) {
+    suggestOn = readSuggestFlag();
+    ui.suggestToggle.checked = suggestOn;
+    ui.suggestToggle.addEventListener('change', () => {
+      suggestOn = ui.suggestToggle.checked;
+      setCookie(SUGGEST_COOKIE, suggestOn ? '1' : '0');
+      if (!suggestOn) hideSuggestions();
+      else refreshSuggestions();
+    });
+  }
 
   for (const button of document.querySelectorAll('.viewport-buttons button')) {
     button.addEventListener('click', () => {

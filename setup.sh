@@ -103,7 +103,7 @@ sudo cp "$SCRIPT_DIR"/textshare/{index.html,style.css,app.js} /var/www/html/text
 
 # Deploy HTML Studio; it is a static page with no server side.
 sudo mkdir -p /var/www/html/htmlstudio
-sudo cp "$SCRIPT_DIR"/htmlstudio/{index.html,style.css,app.js} /var/www/html/htmlstudio/
+sudo cp "$SCRIPT_DIR"/htmlstudio/{index.html,style.css,app.js,suggestions.js} /var/www/html/htmlstudio/
 
 # Deploy the chess page. The page is static, and the browser asks Lichess
 # for the puzzles itself, so nothing has to run for it.

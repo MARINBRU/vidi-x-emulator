@@ -4,6 +4,7 @@ import { JSDOM, VirtualConsole } from 'jsdom';
 
 const studioHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const studioScript = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+const suggestionsScript = readFileSync(new URL('../suggestions.js', import.meta.url), 'utf8');
 
 const clients = [];
 
@@ -36,6 +37,7 @@ function openStudio(seed) {
   for (const [key, value] of Object.entries((seed && seed.localStorage) || {})) {
     window.localStorage.setItem(key, value);
   }
+  window.eval(suggestionsScript);
   window.eval(studioScript);
   const client = { dom, window, document: window.document, errors, downloads };
   clients.push(client);
@@ -81,6 +83,27 @@ function press(client, element, char) {
   const end = element.selectionEnd;
   element.setRangeText(char, start, end, 'end');
   element.dispatchEvent(new client.window.Event('input', { bubbles: true }));
+}
+
+// Write a whole piece of text into the editor, the way a paste does.
+function write(client, text) {
+  const editor = client.document.querySelector('#codeEditor');
+  editor.value = text;
+  editor.setSelectionRange(text.length, text.length);
+  editor.dispatchEvent(new client.window.Event('input', { bubbles: true }));
+  return editor;
+}
+
+// The words that are offered at the moment.
+function offered(client) {
+  return Array.from(client.document.querySelectorAll('#suggestList li'))
+    .map(row => row.dataset.value);
+}
+// Turn the suggestions on.
+function turnOn(client) {
+  const toggle = client.document.querySelector('#suggestToggle');
+  toggle.click();
+  return toggle;
 }
 
 describe('HTML Studio', () => {
@@ -175,6 +198,14 @@ describe('HTML Studio', () => {
     expect(client.errors).toEqual([]);
   });
 
+  it('ships the suggestions with the page', () => {
+    // The page loads the list of the suggestions from its own folder, so
+    // the deploy has to carry that file along with the page.
+    expect(studioHtml).toContain('./suggestions.js');
+    const deploy = readFileSync(new URL('../../scripts/deploy.sh', import.meta.url), 'utf8');
+    expect(deploy).toContain('suggestions.js');
+  });
+
   it('downloads the current document and copies it', async () => {
     const client = openStudio();
     typeInEditor(client, '<p>download me</p>');
@@ -210,6 +241,133 @@ describe('HTML Studio', () => {
     expect(second.document.querySelector('#codeEditor').value).toBe(big);
     expect(second.document.querySelector('#storageMode').textContent).toBe('Cookies + local');
   }, 20000);
+
+describe('the suggestions of the editor', () => {
+  it('are turned on and off with a checkbox', () => {
+    const client = openStudio();
+    const toggle = client.document.querySelector('#suggestToggle');
+    expect(toggle).toBeTruthy();
+    expect(toggle.checked).toBe(false);
+    expect(client.document.querySelector('#suggestList').hidden).toBe(true);
+    turnOn(client);
+    expect(toggle.checked).toBe(true);
+    expect(client.errors).toEqual([]);
+  });
+
+  it('keep quiet until the checkbox is turned on', () => {
+    const client = openStudio();
+    write(client, '<di');
+    expect(offered(client)).toEqual([]);
+    expect(client.document.querySelector('#suggestList').hidden).toBe(true);
+  });
+
+  it('offer the tags that may come next', () => {
+    const client = openStudio();
+    turnOn(client);
+    write(client, '<di');
+    expect(offered(client)).toContain('div');
+    expect(offered(client)).toContain('dialog');
+    // The word that was meant comes first.
+    expect(offered(client)[0]).toBe('div');
+    expect(client.errors).toEqual([]);
+  });
+
+  it('take the word that is chosen', () => {
+    const client = openStudio();
+    turnOn(client);
+    const editor = write(client, '<di');
+    keydown(client, editor, 'Enter');
+    expect(editor.value).toBe('<div');
+    expect(client.document.querySelector('#suggestList').hidden).toBe(true);
+    expect(client.errors).toEqual([]);
+  });
+
+  it('offer the attributes of the tag that is being written', () => {
+    const client = openStudio();
+    turnOn(client);
+    write(client, '<img ');
+    const list = offered(client);
+    expect(list).toContain('src');
+    expect(list).toContain('alt');
+    expect(list).toContain('loading');
+    // The attributes of another tag are not offered.
+    expect(list).not.toContain('colspan');
+  });
+
+  it('offer the values of an attribute', () => {
+    const client = openStudio();
+    turnOn(client);
+    write(client, '<input type="');
+    const list = offered(client);
+    expect(list).toContain('text');
+    expect(list).toContain('email');
+    expect(list).not.toContain('stylesheet');
+  });
+
+  it('offer the tags that are still open when a tag is closed', () => {
+    const client = openStudio();
+    turnOn(client);
+    write(client, '<div><span></');
+    expect(offered(client)).toEqual(['span', 'div']);
+  });
+
+  it('offer the properties of CSS and the words of JavaScript', () => {
+    const client = openStudio();
+    turnOn(client);
+    write(client, '<style>\n  back');
+    expect(offered(client)).toContain('background');
+    expect(offered(client)).toContain('background-color');
+
+    write(client, '<script>\n  con');
+    expect(offered(client)).toContain('const');
+  });
+
+  it('offer the class names that are already used', () => {
+    const client = openStudio();
+    turnOn(client);
+    write(client, '<p class="lead">x</p><span class="');
+    expect(offered(client)).toContain('lead');
+  });
+
+  it('move through the list with the arrow keys', () => {
+    const client = openStudio();
+    turnOn(client);
+    const editor = write(client, '<di');
+    keydown(client, editor, 'ArrowDown');
+    const rows = client.document.querySelectorAll('#suggestList li');
+    expect(rows[0].getAttribute('aria-selected')).toBe('false');
+    expect(rows[1].getAttribute('aria-selected')).toBe('true');
+    keydown(client, editor, 'Enter');
+    expect(editor.value).toBe('<dialog');
+  });
+
+  it('are taken away with the escape key', () => {
+    const client = openStudio();
+    turnOn(client);
+    const editor = write(client, '<di');
+    keydown(client, editor, 'Escape');
+    expect(client.document.querySelector('#suggestList').hidden).toBe(true);
+    expect(editor.value).toBe('<di');
+  });
+
+  it('are opened with the control and the space', () => {
+    const client = openStudio();
+    turnOn(client);
+    const editor = client.document.querySelector('#codeEditor');
+    editor.value = '<div';
+    editor.setSelectionRange(4, 4);
+    keydown(client, editor, ' ', { ctrlKey: true });
+    expect(offered(client)).toContain('div');
+  });
+
+  it('are remembered for the next visit', () => {
+    const client = openStudio();
+    turnOn(client);
+    expect(client.document.cookie).toContain('htmleditor_suggest=1');
+    const second = openStudio(browserState(client));
+    expect(second.document.querySelector('#suggestToggle').checked).toBe(true);
+  });
+});
 
   it('does not let an untouched second tab overwrite the saved workspace', async () => {
     const first = openStudio();

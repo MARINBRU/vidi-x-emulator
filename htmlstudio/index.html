@@ -14,6 +14,7 @@
   <meta property="og:site_name" content="marinbrusic.from.hr" />
   <meta name="twitter:card" content="summary" />
   <link rel="stylesheet" href="./style.css" />
+  <script defer src="./suggestions.js"></script>
   <script defer src="./app.js"></script>
 </head>
 <body>
@@ -43,6 +44,10 @@
         <input id="docName" type="text" maxlength="60" placeholder="Untitled" autocomplete="off" />
         <label class="sr-only" for="openFile">Open an HTML file</label>
         <input id="openFile" type="file" accept=".html,.htm,text/html" />
+        <label class="toggle" for="suggestToggle" title="Suggest tags, attributes and values while you write (Ctrl+Space)">
+          <input id="suggestToggle" type="checkbox" />
+          <span>Suggestions</span>
+        </label>
         <button id="copyCode" type="button">Copy</button>
         <button id="downloadFile" type="button">Download</button>
         <button id="clearDoc" type="button">Clear</button>
@@ -53,8 +58,11 @@
         <label class="sr-only" for="codeEditor">HTML source</label>
         <textarea id="codeEditor" spellcheck="false" autocomplete="off"
           autocapitalize="off" wrap="off"
+          aria-autocomplete="list" aria-controls="suggestList" aria-expanded="false"
           placeholder="&lt;!DOCTYPE html&gt;&#10;&lt;html&gt;&#10;  &lt;body&gt;&#10;    &lt;h1&gt;Hello&lt;/h1&gt;&#10;  &lt;/body&gt;&#10;&lt;/html&gt;"></textarea>
       </div>
+
+      <ul id="suggestList" class="suggest-list" role="listbox" aria-label="Suggestions" hidden></ul>
 
       <div class="status-bar">
         <span id="saveState" role="status" aria-live="polite">Ready</span>
