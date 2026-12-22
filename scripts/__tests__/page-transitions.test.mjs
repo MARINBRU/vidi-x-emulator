@@ -7,9 +7,9 @@ import { JSDOM } from 'jsdom';
 /**
  * The tests of the home page, and of the change from one page to the next.
  *
- * The home page is a plain menu: the name of the site and the five tools,
- * drawn the same way on every screen, in the colours of the browser
- * itself, with nothing moving of its own accord.
+ * The home page is a menu of five buttons on a black face. It is drawn
+ * the same way on every screen, and the text of the button that is chosen
+ * slides into the heading of the page it opens.
  */
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -37,13 +37,79 @@ const TOOLS = [
   { name: 'Chess', href: '/chess/', view: 'tool-chess', files: ['chess/style.css'] },
 ];
 
+/**
+ * Opens the home page for real, in a window that pretends to be of a
+ * given kind, and waits until the page is ready.
+ */
+async function openPage({ still = false } = {}) {
+  const dom = new JSDOM(home, {
+    url: 'https://marinbrusic.from.hr/',
+    runScripts: 'dangerously',
+    beforeParse(window) {
+      // The stub of the test tells the page what kind of screen it is on.
+      window.matchMedia = (query) => ({
+        matches: query.includes('reduced-motion') && still,
+        media: query,
+        addEventListener() {},
+        removeEventListener() {},
+        addListener() {},
+        removeListener() {},
+      });
+    },
+  });
+  const { window } = dom;
+  // The script of the page waits for the page before it looks for the
+  // buttons, because a script of the head runs before the body of the
+  // page is there.
+  await new Promise((resolve) => {
+    if (window.document.readyState === 'loading') {
+      window.document.addEventListener('DOMContentLoaded', resolve);
+    } else {
+      resolve();
+    }
+  });
+  return { window };
+}
+
+/** Points a button of the page at a place on the screen. */
+function place(button, { left = 0, top = 0, width = 400, height = 60 } = {}) {
+  button.getBoundingClientRect = () => ({
+    left,
+    top,
+    width,
+    height,
+    right: left + width,
+    bottom: top + height,
+    x: left,
+    y: top,
+  });
+}
+
+/** Moves a pointer over the page, the way a mouse does. */
+function pointer(window, target, type, { x = 0, y = 0, kind = 'mouse' } = {}) {
+  const event = new window.MouseEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    clientX: x,
+    clientY: y,
+  });
+  Object.defineProperty(event, 'pointerType', { value: kind });
+  target.dispatchEvent(event);
+  return event;
+}
+
+/** The name that the text of a button carries, if it carries one. */
+function nameOf(label) {
+  return label.style.viewTransitionName || '';
+}
+
 describe('the menu of the home page', () => {
-  it('has one row for every tool', () => {
-    const rows = [...homeDoc.querySelectorAll('.tools a')];
-    expect(rows).toHaveLength(TOOLS.length);
-    rows.forEach((row, index) => {
-      expect(row.textContent.trim()).toBe(TOOLS[index].name);
-      expect(row.getAttribute('href')).toBe(TOOLS[index].href);
+  it('has one button for every tool', () => {
+    const buttons = [...homeDoc.querySelectorAll('.tool')];
+    expect(buttons).toHaveLength(TOOLS.length);
+    buttons.forEach((button, index) => {
+      expect(button.textContent.trim()).toBe(TOOLS[index].name);
+      expect(button.getAttribute('href')).toBe(TOOLS[index].href);
     });
   });
 
@@ -62,54 +128,66 @@ describe('the menu of the home page', () => {
   it('is drawn the same way on every screen', () => {
     // There is no width in the page at all: a phone and a computer are
     // given the same menu, and only the size of it is left to the screen.
-    expect(home).not.toMatch(/@media/);
-    // The rows are one under the other, wherever the page is opened.
-    expect(homeStyles).toMatch(/\.tools a \{[\s\S]*?display: block;/);
+    expect(home).not.toMatch(/@media\s*\((min|max)-width/);
+    // The buttons are one under the other, wherever the page is opened.
+    expect(homeStyles).toMatch(/\.tools \{[\s\S]*?display: grid;/);
+    expect(homeStyles).toMatch(/\.tool \{[\s\S]*?display: block;/);
     // Nothing is taken out of the flow and put somewhere on the screen.
-    expect(homeStyles).not.toContain('position: absolute');
     expect(homeStyles).not.toContain('position: fixed');
+    expect(homeStyles).toMatch(/\.tool \{[\s\S]*?position: relative;/);
+    // The only thing that is put somewhere is the border of a button,
+    // which is drawn over the button itself.
+    expect(homeStyles.match(/position: absolute/g)).toHaveLength(1);
     // And the menu is not drawn a second time for a wider screen.
     expect(homeStyles).not.toContain('is-expanded');
     expect(homeStyles).not.toContain('has-expanded-item');
   });
 
-  it('has no colour of its own', () => {
-    // The menu is drawn in the colours of the browser itself, and in
-    // nothing else.
-    expect(homeStyles).not.toMatch(/#[0-9a-f]{3,8}\b/i);
-    expect(homeStyles).not.toMatch(/\b(?:rgb|rgba|hsl|hsla|oklch)\(/i);
-    expect(homeStyles).not.toMatch(/gradient/i);
-    expect(homeStyles).not.toMatch(/background-image/);
-    // The only colour the page names is the one it takes from the
-    // browser.
-    for (const match of homeStyles.matchAll(/color:\s*([^;]+);/g)) {
-      expect(match[1].trim()).toBe('inherit');
-    }
-    // And nothing asks the browser for a colour of its own either.
-    expect(home).not.toContain('theme-color');
-    expect(home).not.toMatch(/bgcolor=/i);
+  it('has a black face and white text on it', () => {
+    // A phone should not flash white before the page arrives.
+    expect(homeStyles).toMatch(/html \{[\s\S]*?background: #000;/);
+    expect(homeStyles).toMatch(/body \{[\s\S]*?background: #000;/);
+    expect(homeStyles).toMatch(/body \{[\s\S]*?color: #fff;/);
+    expect(home).toContain('<meta name="theme-color" content="#000000" />');
   });
 
-  it('has no effect of its own', () => {
-    // Nothing on the page moves, fades, grows, glows or changes when the
-    // pointer comes near it.
-    expect(homeStyles).not.toMatch(/animation/i);
-    expect(homeStyles).not.toMatch(/transition/i);
-    expect(homeStyles).not.toMatch(/@keyframes/i);
-    expect(homeStyles).not.toMatch(/transform/i);
-    expect(homeStyles).not.toMatch(/filter/i);
-    expect(homeStyles).not.toMatch(/box-shadow/i);
-    expect(homeStyles).not.toMatch(/view-transition/i);
-    expect(home).not.toMatch(/prefers-reduced-motion/);
+  it('has buttons big enough for a finger', () => {
+    // The phone is one of the machines the site runs on, so a button has
+    // to be wide and tall enough to be pressed with a thumb.
+    expect(homeStyles).toMatch(/\.tool \{[\s\S]*?padding: 1rem 1\.25rem;/);
+    expect(homeStyles).toMatch(/\.tool \{[\s\S]*?font-size: 1\.0625rem;/);
+    // And they are apart from one another, so that one is not pressed by
+    // accident when another is.
+    expect(homeStyles).toMatch(/\.tools \{[\s\S]*?gap: 0\.75rem;/);
   });
 
-  it('carries no script of its own', () => {
-    // The menu is a menu, and the links are ordinary links, so the page
-    // works when no script runs at all.
-    expect(homeDoc.querySelectorAll('script')).toHaveLength(0);
-    for (const link of homeDoc.querySelectorAll('.tools a')) {
-      expect(link.getAttribute('href')).toBeTruthy();
+  it('draws the border of a button apart from its text', () => {
+    // The border is what the magnet pulls, and the text of the button
+    // stands still while it happens.
+    expect(homeStyles).toMatch(/\.tool::after \{[\s\S]*?border: 1px solid #fff;/);
+    expect(homeStyles).toMatch(
+      /\.tool::after \{[\s\S]*?transform: translate\(var\(--mx, 0px\), var\(--my, 0px\)\);/
+    );
+    // The text of a button is in a box of its own, so that the name of
+    // the tool can be given to it alone.
+    expect(homeStyles).toMatch(/\.tool \{[\s\S]*?border: 1px solid transparent;/);
+    for (const tool of TOOLS) {
+      expect(homeDoc.querySelector(`.tool[data-view="${tool.view}"] .label`)).toBeTruthy();
     }
+  });
+
+  it('carries one small script of its own', () => {
+    // The script moves the border of a button around and gives its text
+    // the name of the tool. It is of the page and of nothing else, and
+    // the links are ordinary links, so the page is a menu even when it
+    // does not run.
+    const scripts = [...homeDoc.querySelectorAll('script')];
+    expect(scripts).toHaveLength(1);
+    expect(scripts[0].getAttribute('src')).toBeNull();
+    // The script is in the head, so that the text of the page is only
+    // what a visitor reads.
+    expect(scripts[0].closest('head')).toBeTruthy();
+    expect(scripts[0].textContent).toContain('DOMContentLoaded');
   });
 
   it('still carries its own styles and no outside ones', () => {
@@ -130,17 +208,110 @@ describe('the menu of the home page', () => {
   });
 });
 
+describe('the magnet of the buttons', () => {
+  it('pulls the border of a button towards the pointer', async () => {
+    // The script of the page is run for real, and the pointer is moved
+    // over a button as a mouse moves it.
+    const { window } = await openPage();
+    const button = window.document.querySelector('.tool');
+    place(button);
+    pointer(window, button, 'pointermove', { x: 400, y: 30 });
+
+    // The border goes to the right, where the pointer is.
+    expect(button.style.getPropertyValue('--mx')).toBe('8.00px');
+    expect(button.style.getPropertyValue('--my')).toBe('0.00px');
+    window.close();
+  });
+
+  it('leaves the text of the button where it is', async () => {
+    const { window } = await openPage();
+    const button = window.document.querySelector('.tool');
+    const label = button.querySelector('.label');
+    place(button);
+    pointer(window, button, 'pointermove', { x: 400, y: 30 });
+
+    // The text is not moved, not even a little.
+    expect(label.style.transform).toBe('');
+    expect(label.style.getPropertyValue('--mx')).toBe('');
+    window.close();
+  });
+
+  it('gives the border back when the pointer goes away', async () => {
+    const { window } = await openPage();
+    const button = window.document.querySelector('.tool');
+    place(button);
+    pointer(window, button, 'pointermove', { x: 400, y: 30 });
+    pointer(window, button, 'pointerleave', { x: 400, y: 30 });
+
+    expect(button.style.getPropertyValue('--mx')).toBe('0px');
+    expect(button.style.getPropertyValue('--my')).toBe('0px');
+    window.close();
+  });
+
+  it('does not move anything for a visitor who asked for less movement', async () => {
+    const { window } = await openPage({ still: true });
+    const button = window.document.querySelector('.tool');
+    place(button);
+    pointer(window, button, 'pointermove', { x: 400, y: 30 });
+
+    expect(button.style.getPropertyValue('--mx')).toBe('');
+    expect(button.style.getPropertyValue('--my')).toBe('');
+    window.close();
+  });
+});
+
 describe('the change from one page to the next', () => {
-  it('is not asked of the browser by the home page', () => {
-    // The menu does not take part in it. The page that is opened arrives
-    // in one piece, as it is.
-    expect(home).not.toContain('@view-transition');
-    expect(home).not.toContain('view-transition-name');
+  it('is asked of the browser on the home page', () => {
+    // The rule tells the browser that a change of page is a movement and
+    // not a cut. It is asked for on every screen, so that a phone gets
+    // the same change as a computer.
+    expect(home).toContain('@view-transition { navigation: auto; }');
+  });
+
+  it('gives every tool the name of the page it opens', () => {
+    // Every button carries the name of the tool, and the page it opens
+    // answers to that name, so that the text can slide into place.
+    for (const tool of TOOLS) {
+      const button = homeDoc.querySelector(`.tool[data-view="${tool.view}"]`);
+      expect(button, tool.name + ' has no name of its own').toBeTruthy();
+      for (const file of tool.files) {
+        const text = read(...file.split('/'));
+        expect(text, file + ' does not answer to the name of ' + tool.name).toContain(tool.view);
+      }
+      for (const [file, marker] of tool.uses || []) {
+        const text = read(...file.split('/'));
+        expect(text, file + ' does not use the name of ' + tool.name).toContain(marker);
+      }
+    }
+  });
+
+  it('gives the name to the text of a button that is chosen', async () => {
+    // A tap on a phone gives the name as well, so that the change of
+    // page is the same on a phone and on a computer.
+    const { window } = await openPage();
+    const button = window.document.querySelector('.tool[data-view="tool-chess"]');
+    pointer(window, button, 'pointerdown', { kind: 'touch' });
+
+    expect(nameOf(button.querySelector('.label'))).toBe('tool-chess');
+    // And only one text carries a name at a time.
+    for (const other of window.document.querySelectorAll('.tool')) {
+      if (other === button) continue;
+      expect(nameOf(other.querySelector('.label'))).toBe('');
+    }
+    window.close();
+  });
+
+  it('gives the name to the text of a button that is reached by the keyboard', async () => {
+    const { window } = await openPage();
+    const button = window.document.querySelector('.tool[data-view="tool-localshare"]');
+    button.dispatchEvent(new window.FocusEvent('focus'));
+
+    expect(nameOf(button.querySelector('.label'))).toBe('tool-localshare');
+    window.close();
   });
 
   it('is asked of the browser on the pages of the tools', () => {
-    // The pages of the tools still ask for it, so that they can change
-    // into one another.
+    // Both sides of the change have to ask for it, or nothing happens.
     const pages = [
       'textshare/style.css',
       'htmlstudio/style.css',
@@ -153,21 +324,6 @@ describe('the change from one page to the next', () => {
       expect(read(...file.split('/')), file + ' asks for no change of page').toContain(
         '@view-transition { navigation: auto; }'
       );
-    }
-  });
-
-  it('carries the name that is chosen into the page it opens', () => {
-    // Every page of a tool still has a name of its own, so that the one
-    // can grow into the other.
-    for (const tool of TOOLS) {
-      for (const file of tool.files) {
-        const text = read(...file.split('/'));
-        expect(text, file + ' does not answer to the name of ' + tool.name).toContain(tool.view);
-      }
-      for (const [file, marker] of tool.uses || []) {
-        const text = read(...file.split('/'));
-        expect(text, file + ' does not use the name of ' + tool.name).toContain(marker);
-      }
     }
   });
 

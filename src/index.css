@@ -1,7 +1,8 @@
 @import "tailwindcss";
 
 /* The heading of the emulator carries the name that the home page gives
-   it, so that it grows out of the dial when the page is opened. */
+   it, so that the text of the button slides into place when the page is
+   opened. */
 .view-transition-title {
   view-transition-name: tool-vidix-emulator;
 }
@@ -172,9 +173,9 @@
 }
 
 /* The change to the next page.
-   The home page is a dial, and the name that is chosen on it grows into
-   the heading of the page it opens. Browsers that do not know the view
-   transitions get the arrival on its own instead. */
+   The home page is a menu, and the name of the button that is chosen
+   slides into the heading of the page it opens. Browsers that do not
+   know the view transitions get the arrival on its own instead. */
 @view-transition { navigation: auto; }
 
 @media (prefers-reduced-motion: no-preference) {

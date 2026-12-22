@@ -236,11 +236,13 @@ The site runs on a plain Linux server: nginx serves the files, a small Node serv
 
 The page at the site root is `site/home.html`. It is a menu: the name of the site and the five tools, with nothing else on it, so that nothing has to be read before the page can be used. `scripts/__tests__/homepage.test.mjs` holds it to that.
 
-The menu is plain: black text on white, one column, with the name of the site above the five tools and nothing else. It has no colour of its own, no picture, no shadow and no movement, and it carries no script of its own, so the page is a menu even when nothing runs. `scripts/__tests__/page-transitions.test.mjs` holds it to that.
+The menu is a black face with five buttons on it, each one with a white border and the name of a tool on it. The buttons are large enough to be pressed with a thumb, which matters on a phone. The face of the page is black so that a phone does not flash white before the page arrives, and there is no colour in it but black, white and the grey of the name of the site.
 
 The same menu is given to every screen. A phone and a computer are given the same page, because a page that is drawn differently from one device to the next is a page that is broken on one of them. There is not a single width in the styles of the page, so there is nothing that could tell the two apart.
 
-The change from the menu to the page that is opened is a cut and not a movement. The pages of the tools still ask the browser for the view transitions, so that they can change into one another, but the home page does not take part in them any more.
+The border of a button is a magnet: it is pulled towards the pointer, while the text of the button stands still. A visitor who asked for less movement gets none of it, and the border stays where it is.
+
+The change from the menu to the page that is opened is a movement and not a cut. The text of the button that is chosen slides into the heading of the page it opens, on a phone and on a computer alike: the browser is asked for the view transitions, the name of the tool is given to the text of the button while it is chosen, and every page of the tools answers to that name. A browser that does not know the view transitions gets the arrival on its own.
 
 It runs on a Raspberry Pi as well as on an x86 server. The Pi needs Raspberry Pi OS 64-bit, and the same script does the work:
 
