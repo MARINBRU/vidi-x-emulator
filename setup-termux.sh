@@ -135,7 +135,7 @@ mkdir -p "$WEB_ROOT/textshare"
 cp "$SCRIPT_DIR"/textshare/{index.html,style.css,app.js} "$WEB_ROOT/textshare/"
 
 mkdir -p "$WEB_ROOT/htmlstudio"
-cp "$SCRIPT_DIR"/htmlstudio/{index.html,style.css,app.js} "$WEB_ROOT/htmlstudio/"
+cp "$SCRIPT_DIR"/htmlstudio/{index.html,style.css,app.js,suggestions.js} "$WEB_ROOT/htmlstudio/"
 
 mkdir -p "$WEB_ROOT/chess"
 cp "$SCRIPT_DIR"/chess/{index.html,style.css,app.js,chess-rules.js,lichess.js,themes.js} "$WEB_ROOT/chess/"
