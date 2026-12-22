@@ -266,9 +266,9 @@ button.ghost:hover:not(:disabled) { color: var(--text); background: var(--panel-
 }
 
 /* The change to the next page.
-   The home page is a dial, and the name that is chosen on it grows into
-   the heading of the page it opens. Browsers that do not know the view
-   transitions get the arrival on its own instead. */
+   The home page is a menu, and the name of the button that is chosen
+   slides into the heading of the page it opens. Browsers that do not
+   know the view transitions get the arrival on its own instead. */
 @view-transition { navigation: auto; }
 
 @media (prefers-reduced-motion: no-preference) {

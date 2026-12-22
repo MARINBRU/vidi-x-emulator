@@ -13,6 +13,102 @@
   <meta property="og:url" content="https://marinbrusic.from.hr/" />
   <meta property="og:site_name" content="marinbrusic.from.hr" />
   <meta name="twitter:card" content="summary" />
+  <meta name="theme-color" content="#000000" />
+  <script>
+    // The magnet of the buttons, and the name that is carried into the
+    // page that is opened.
+    //
+    // The border of a button is pulled towards the pointer, and the text
+    // of the button stands still. The name of the text is given to it
+    // while the button is chosen, so that the text can slide into the
+    // heading of the page it opens.
+    //
+    // The script is in the head, so that the text of the page is only
+    // what a visitor reads. It waits for the page before it looks for
+    // the buttons, because a script of the head runs before the body of
+    // the page is there.
+    (function () {
+      // How far the border of a button may be pulled, in pixels.
+      var PULL = 8;
+
+      function start() {
+        var buttons = document.querySelectorAll('.tool');
+        var still = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+        // Only one text carries a name at a time, so that the browser
+        // is never left with two of them.
+        function name(button) {
+          for (var index = 0; index < buttons.length; index += 1) {
+            var label = buttons[index].querySelector('.label');
+            if (!label) continue;
+            label.style.viewTransitionName =
+              button && buttons[index] === button
+                ? buttons[index].getAttribute('data-view')
+                : '';
+          }
+        }
+
+        // The border goes towards the pointer, and only the border.
+        function pull(button, x, y) {
+          if (still.matches) return;
+          var box = button.getBoundingClientRect();
+          var halfWidth = box.width / 2 || 1;
+          var halfHeight = box.height / 2 || 1;
+          var dx = (x - (box.left + halfWidth)) / halfWidth;
+          var dy = (y - (box.top + halfHeight)) / halfHeight;
+          button.style.setProperty('--mx', (dx * PULL).toFixed(2) + 'px');
+          button.style.setProperty('--my', (dy * PULL).toFixed(2) + 'px');
+        }
+
+        function release(button) {
+          button.style.setProperty('--mx', '0px');
+          button.style.setProperty('--my', '0px');
+        }
+
+        for (var index = 0; index < buttons.length; index += 1) {
+          (function (button) {
+            // The pointer of a mouse chooses the button and pulls at it.
+            button.addEventListener('pointerenter', function (event) {
+              if (event.pointerType !== 'mouse') return;
+              name(button);
+              pull(button, event.clientX, event.clientY);
+            });
+
+            button.addEventListener('pointermove', function (event) {
+              if (event.pointerType !== 'mouse') return;
+              pull(button, event.clientX, event.clientY);
+            });
+
+            button.addEventListener('pointerleave', function (event) {
+              if (event.pointerType !== 'mouse') return;
+              release(button);
+              if (document.activeElement !== button) name(null);
+            });
+
+            // A tap on a phone and the tab key on a keyboard choose the
+            // button as well, and both give its text its name.
+            button.addEventListener('pointerdown', function () {
+              name(button);
+            });
+
+            button.addEventListener('focus', function () {
+              name(button);
+            });
+
+            button.addEventListener('blur', function () {
+              if (document.activeElement !== button) name(null);
+            });
+          })(buttons[index]);
+        }
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', start);
+      } else {
+        start();
+      }
+    })();
+  </script>
   <style>
     /* The home page is the front door of the site: the name of the site
        and the five tools, and nothing else, so that nothing has to be
@@ -22,46 +118,135 @@
        the same page, because a page that is drawn differently from one
        device to the next is a page that is broken on one of them.
 
-       It is drawn in the colours of the browser itself, and in nothing
-       else: no colour of its own, no picture, no shadow and no movement.
-       The links are ordinary links, so the page is a menu even when
-       nothing runs.
+       The face of the page is black, so that a phone does not flash
+       white before the page arrives, and the text on it is white. The
+       tools are buttons with a white border, and the border is what the
+       magnet pulls towards the pointer; the text of a button stands
+       still.
 
-       The page carries its own styles and nothing else: it has to stand
-       on its own, whatever else is slow or missing. */
+       The page carries its own styles and its own small script, and no
+       stylesheet or script from outside, so the front door of the site
+       stands on its own whatever else is slow or missing. */
+
+    :root {
+      color-scheme: dark;
+    }
+
+    html {
+      background: #000;
+    }
 
     body {
-      box-sizing: border-box;
       margin: 0;
-      padding: 2rem 1.25rem;
+      padding: 2.5rem 1.25rem;
       min-height: 100vh;
       min-height: 100dvh;
       display: flex;
       align-items: center;
       justify-content: center;
+      background: #000;
+      color: #fff;
       font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-      font-size: 1rem;
-      line-height: 1.6;
+      font-size: 1.0625rem;
+      line-height: 1.5;
     }
 
     main {
-      width: min(100%, 30rem);
+      width: min(100%, 32rem);
     }
 
+    /* The name of the site, above the tools. */
     h1 {
       margin: 0 0 1.5rem;
       font-size: 1rem;
       font-weight: 600;
+      letter-spacing: 0.03em;
+      color: #a3a3a3;
     }
 
-    .tools a {
+    /* The five tools, one button each. */
+    .tools {
+      display: grid;
+      gap: 0.75rem;
+    }
+
+    .tool {
+      position: relative;
       display: block;
-      padding: 0.4rem 0;
-      color: inherit;
+      padding: 1rem 1.25rem;
+      border: 1px solid transparent;
+      border-radius: 12px;
+      color: #fff;
+      font-size: 1.0625rem;
+      text-align: center;
+      text-decoration: none;
     }
 
-    .tools a:visited {
-      color: inherit;
+    /* The border of the button is drawn apart from the button itself,
+       so that the magnet can pull at it without taking the text of the
+       button with it. */
+    .tool::after {
+      content: "";
+      position: absolute;
+      inset: -1px;
+      border: 1px solid #fff;
+      border-radius: 12px;
+      transform: translate(var(--mx, 0px), var(--my, 0px));
+      transition: transform 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+      pointer-events: none;
+    }
+
+    /* The text of a button is a box of its own, so that the name of the
+       tool can be given to it alone and it can slide on its own. */
+    .label {
+      display: inline-block;
+    }
+
+    .tool:focus-visible {
+      outline: 2px solid #fff;
+      outline-offset: 4px;
+    }
+
+    /* The change to the next page. The text of the button that is chosen
+       slides into the heading of the page it opens, on a phone and on a
+       computer alike. */
+    @view-transition { navigation: auto; }
+
+    @media (prefers-reduced-motion: no-preference) {
+      ::view-transition-old(root) {
+        animation: 240ms cubic-bezier(0.4, 0, 0.2, 1) both menu-away;
+      }
+      ::view-transition-new(root) {
+        animation: 460ms 80ms cubic-bezier(0.2, 0.8, 0.2, 1) both menu-in;
+      }
+      ::view-transition-group(*) {
+        animation-duration: 520ms;
+        animation-timing-function: cubic-bezier(0.2, 0.85, 0.2, 1);
+      }
+    }
+
+    @keyframes menu-away {
+      to { opacity: 0; }
+    }
+
+    @keyframes menu-in {
+      from { opacity: 0; }
+    }
+
+    /* A browser that does not know the view transitions gets the arrival
+       on its own. */
+    @supports not (view-transition-name: none) {
+      @media (prefers-reduced-motion: no-preference) {
+        body { animation: 460ms cubic-bezier(0.2, 0.8, 0.2, 1) both menu-in; }
+      }
+    }
+
+    /* A visitor who asked for less movement gets none of it: the border
+       of a button stays where it is. */
+    @media (prefers-reduced-motion: reduce) {
+      .tool::after {
+        transition: none;
+      }
     }
   </style>
 </head>
@@ -70,11 +255,11 @@
     <h1>marinbrusic.from.hr</h1>
 
     <nav class="tools" aria-label="The tools of the site">
-      <a href="/vidix-emulator/">VIDI X Emulator</a>
-      <a href="/localshare/">LocalShare</a>
-      <a href="/textshare/">TextShare</a>
-      <a href="/htmlstudio/">HTML Studio</a>
-      <a href="/chess/">Chess</a>
+      <a href="/vidix-emulator/" class="tool" data-view="tool-vidix-emulator"><span class="label">VIDI X Emulator</span></a>
+      <a href="/localshare/" class="tool" data-view="tool-localshare"><span class="label">LocalShare</span></a>
+      <a href="/textshare/" class="tool" data-view="tool-textshare"><span class="label">TextShare</span></a>
+      <a href="/htmlstudio/" class="tool" data-view="tool-htmlstudio"><span class="label">HTML Studio</span></a>
+      <a href="/chess/" class="tool" data-view="tool-chess"><span class="label">Chess</span></a>
     </nav>
   </main>
 </body>
